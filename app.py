@@ -2,9 +2,11 @@ import streamlit as st
 import pandas as pd
 import calendar
 from decimal import Decimal, ROUND_HALF_UP
-from datetime import datetime, date
+from datetime import date
+from google import genai
 
-st.set_page_config(page_title="SmartBank - Tính Tiền Gửi", page_icon="🏦", layout="wide")
+st.set_page_config(page_title="SmartBank - Tính Tiền Gửi & AI", page_icon="🏦", layout="wide")
+GEMINI_MODEL = "gemini-3.8-flash"
 
 class SavingsEngine:
     @staticmethod
@@ -74,10 +76,14 @@ RATES = {1: 3.5, 3: 3.8, 6: 5.0, 9: 5.2, 12: 5.8, 18: 6.0, 24: 6.1, 36: 6.1}
 TIERS = {"Phổ thông (+0.0%)": 0.0, "Gửi Online (+0.3%)": 0.3, "Khách VIP (+0.5%)": 0.5, "Hưu trí (+0.4%)": 0.4}
 
 def main():
-    st.title("🏦 SmartBank - Hệ Thống Hoạch Định & Tính Tiền Gửi")
+    st.title("🏦 SmartBank - Hệ Thống Hoạch Định & Trợ Lý AI Tiền Gửi")
     st.caption("Công cụ hỗ trợ Giao dịch viên tư vấn & Khách hàng tối ưu hóa dòng tiền")
 
     with st.sidebar:
+        st.header("🔑 Cấu Hình Trợ Lý AI")
+        api_key = st.text_input("Nhập Gemini API Key:", type="password", help="Lấy key miễn phí tại Google AI Studio")
+
+        st.divider()
         st.header("⚙️ Thiết Lập Khoản Gửi")
         calc_mode = st.radio("Chế độ:", ["💰 Tính lãi tiền gửi (Tính xuôi)", "🎯 Hoạch định mục tiêu (Tính ngược)"])
         term_type = st.selectbox("Loại kỳ hạn:", ["Kỳ hạn tiêu chuẩn", "Tùy chỉnh số tháng"])
@@ -120,7 +126,7 @@ def main():
     c3.metric("Tổng Nhận Đáo Hạn", f"{res['final']:,.0f} đ", f"{months} tháng ({res['days']} ngày)")
     c4.metric("Sức Mua Thực Tế", f"{res['real']:,.0f} đ", f"-{res['final'] - res['real']:,.0f} đ lạm phát", delta_color="inverse")
 
-    tab1, tab2, tab3 = st.tabs(["📈 Biểu Đồ Tăng Trưởng", "📅 Bảng Kê Từng Kỳ", "🧾 Phiếu Tư Vấn"])
+    tab1, tab2, tab3, tab4 = st.tabs(["📈 Biểu Đồ Tăng Trưởng", "📅 Bảng Kê Từng Kỳ", "🧾 Phiếu Tư Vấn", "🤖 Trợ Lý AI Tư Vấn"])
     df = res["df"]
 
     with tab1:
@@ -139,5 +145,41 @@ def main():
         col_r.markdown(f"**Lãi cơ bản:** {rate_in:.2f}%/năm\n\n**Ưu đãi:** +{bonus_in:.2f}%/năm ({tier})\n\n**Tổng lãi suất:** **{res['eff']:.2f}%/năm**\n\n**Lãi TB/tháng:** ~{(res['int']/int(months)):,.0f} đ")
         st.warning(f"⚠️ **Lưu ý:** Rút trước ngày **{res['end_d'].strftime('%d/%m/%Y')}** sẽ hưởng lãi không kỳ hạn (~0.1%/năm), tiền lãi chỉ khoảng **{res['early']:,.0f} VNĐ**. Nên chia nhỏ thành 2-3 sổ nếu cần rút vốn linh hoạt.")
 
-if __name__ == "__main__":
-    main()
+    with tab4:
+        st.subheader("💬 Chuyên Viên Tư Vấn Tài Chính AI (SmartBank Assistant)")
+        if not api_key:
+            st.warning("👈 Vui lòng nhập **Gemini API Key** ở thanh công cụ bên trái để kích hoạt Chatbot.")
+        else:
+            if "messages" not in st.session_state:
+                st.session_state.messages = [
+                    {"role": "assistant", "content": f"Xin chào **{cus_name}**! Tôi đã nắm được thông tin khoản gửi **{res['dep']:,.0f} VNĐ** kỳ hạn **{months} tháng** của bạn. Bạn cần tôi tư vấn thêm về cách chia sổ, tối ưu lãi suất hay so sánh phương án gửi nào không?"}
+                ]
+
+            for msg in st.session_state.messages:
+                with st.chat_message(msg["role"]):
+                    st.markdown(msg["content"])
+
+            if prompt := st.chat_input("Nhập câu hỏi của bạn (VD: Tôi nên chia sổ thế nào để rút linh hoạt?)..."):
+                st.session_state.messages.append({"role": "user", "content": prompt})
+                with st.chat_message("user"):
+                    st.markdown(prompt)
+
+                context = (
+                    f"Bạn là chuyên viên tư vấn ngân hàng SmartBank chuyên nghiệp, tận tâm. "
+                    f"Khách hàng tên {cus_name} đang xem bảng tính với thông số thực tế: "
+                    f"Tổng tiền gốc: {res['dep']:,.0f} VNĐ, Kỳ hạn: {months} tháng, "
+                    f"Lãi suất tổng: {res['eff']:.2f}%/năm, Hình thức: {pay_mode}, "
+                    f"Tổng lãi dự kiến: {res['int']:,.0f} VNĐ, Tổng nhận đáo hạn: {res['final']:,.0f} VNĐ, "
+                    f"Ngày đáo hạn: {res['end_d'].strftime('%d/%m/%Y')}, Lãi rút trước hạn: {res['early']:,.0f} VNĐ. "
+                    f"Hãy trả lời ngắn gọn, dễ hiểu, dựa trực tiếp trên các con số này để tư vấn tối ưu nhất cho khách."
+                )
+
+                with st.chat_message("assistant"):
+                    try:
+                        client = genai.Client(api_key=api_key)
+                        full_prompt = f"{context}\n\nCâu hỏi của khách hàng: {prompt}"
+                        response = client.models.generate_content(
+                            model=GEMINI_MODEL,
+                            contents=full_prompt,
+                        )
+                        reply = response.text
