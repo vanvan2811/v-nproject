@@ -39,7 +39,6 @@ class SavingsEngine:
 
     @staticmethod
     def add_months(source_date: date, months: int) -> date:
-        """Cộng thêm số tháng chính xác vào ngày bắt đầu (thay thế dateutil)."""
         month = source_date.month - 1 + months
         year = source_date.year + month // 12
         month = month % 12 + 1
@@ -62,7 +61,6 @@ class SavingsEngine:
         inflation_rate: Decimal = Decimal("0"),
         start_date: date = date.today()
     ) -> dict:
-        """Tính xuôi: Từ số tiền gốc -> Tổng tiền nhận được khi đáo hạn."""
         effective_rate = (annual_rate + bonus_rate) / Decimal("100")
         monthly_rate = effective_rate / Decimal("12")
         inf_monthly = (inflation_rate / Decimal("100")) / Decimal("12")
@@ -75,7 +73,6 @@ class SavingsEngine:
         for m in range(1, months + 1):
             current_date = cls.add_months(start_date, m)
 
-            # Tiền nộp thêm từ tháng thứ 2 (nếu gửi tích lũy hàng tháng)
             deposit_this_month = monthly_addition if m > 1 else Decimal("0")
             current_balance += deposit_this_month
             total_deposited += deposit_this_month
@@ -89,8 +86,6 @@ class SavingsEngine:
                 nominal_total = total_deposited + total_interest + interest_this_month
 
             total_interest += interest_this_month
-
-            # Tính sức mua thực tế sau lạm phát
             real_value = nominal_total / ((Decimal("1") + inf_monthly) ** m)
 
             schedule.append({
@@ -111,7 +106,6 @@ class SavingsEngine:
         maturity_date = cls.add_months(start_date, months)
         total_days = (maturity_date - start_date).days
 
-        # Lãi rút trước hạn (lãi không kỳ hạn ~0.1%/năm)
         non_term_rate = Decimal("0.001")
         early_withdrawal_interest = cls.round_vnd(
             principal * non_term_rate * Decimal(total_days) / Decimal("365")
@@ -138,7 +132,6 @@ class SavingsEngine:
         months: int,
         compounding_type: str
     ) -> Decimal:
-        """Tính ngược: Muốn đạt mục tiêu X đồng thì hiện tại cần gửi bao nhiêu gốc?"""
         effective_rate = (annual_rate + bonus_rate) / Decimal("100")
         monthly_rate = effective_rate / Decimal("12")
 
@@ -180,7 +173,6 @@ def main():
     st.markdown('<div class="main-header">🏦 SmartBank - Hệ Thống Hoạch Định & Tính Tiền Gửi</div>', unsafe_allow_html=True)
     st.markdown('<div class="sub-header">Công cụ hỗ trợ Giao dịch viên tư vấn & Khách hàng tối ưu hóa dòng tiền nhàn rỗi</div>', unsafe_allow_html=True)
 
-    # --- SIDEBAR: BẢNG ĐIỀU KHIỂN THÔNG SỐ ---
     with st.sidebar:
         st.header("⚙️ Thiết Lập Khoản Gửi")
 
@@ -275,4 +267,15 @@ def main():
             months=int(months),
             compounding_type=compounding_type
         )
-        st.info(
+        msg = (
+            f"💡 **Kết quả hoạch định:** Để có được **{target_input:,.0f} VNĐ** sau **{months} tháng** "
+            f"(với tổng lãi suất **{annual_rate + bonus_rate:.2f}%/năm**), bạn cần gửi ban đầu số tiền là: "
+            f"**{calculated_principal:,.0f} VNĐ**."
+        )
+        st.info(msg)
+        principal_to_run = calculated_principal
+    else:
+        principal_to_run = Decimal(str(principal_input))
+
+    result = SavingsEngine.calculate_forward(
+        principal=principal_to_run,
