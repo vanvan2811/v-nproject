@@ -1,10 +1,12 @@
 import streamlit as st
 import pandas as pd
-import calendar
+import calendar, json, urllib.request, urllib.error
 from decimal import Decimal, ROUND_HALF_UP
 from datetime import date
 
-st.set_page_config(page_title="SmartBank - Tính Tiền Gửi Tiết Kiệm", page_icon="🏦", layout="wide")
+st.set_page_config(page_title="SmartBank - Tính Tiền Gửi & AI", page_icon="🏦", layout="wide")
+GEMINI_MODEL = "gemini-3.5-flash-lite"
+APP_PASSWORD = "28282828"
 
 st.markdown("""
     <style>
@@ -20,6 +22,26 @@ st.markdown("""
     }
     </style>
 """, unsafe_allow_html=True)
+
+def call_gemini_ai(api_key: str, model: str, context: str, prompt: str):
+    url = f"https://googleapis.com{model}:generateContent?key={api_key}"
+    payload = {"contents": [{"parts": [{"text": f"{context}\n\nCâu hỏi khách hàng: {prompt}"}]}]}
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST"
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            reply = data["candidates"][0]["content"]["parts"][0]["text"]
+            st.markdown(reply)
+            st.session_state.messages.append({"role": "assistant", "content": reply})
+    except urllib.error.HTTPError as e:
+        st.error(f"Lỗi API ({e.code}): Vui lòng kiểm tra lại API Key hoặc tên model.")
+    except Exception as e:
+        st.error(f"Lỗi kết nối: {e}")
 
 class SavingsEngine:
     @staticmethod
@@ -51,12 +73,9 @@ class SavingsEngine:
             tot_int += interest
             real = nom / ((Decimal("1") + inf_m) ** m)
             rows.append({
-                "Kỳ": m,
-                "Ngày dự kiến": cur_d.strftime("%d/%m/%Y"),
-                "Gốc tích lũy (đ)": float(cls.rnd(dep)),
-                "Lãi kỳ này (đ)": float(cls.rnd(interest)),
-                "Tổng lãi (đ)": float(cls.rnd(tot_int)),
-                "Tổng nhận (đ)": float(cls.rnd(nom)),
+                "Kỳ": m, "Ngày dự kiến": cur_d.strftime("%d/%m/%Y"),
+                "Gốc tích lũy (đ)": float(cls.rnd(dep)), "Lãi kỳ này (đ)": float(cls.rnd(interest)),
+                "Tổng lãi (đ)": float(cls.rnd(tot_int)), "Tổng nhận (đ)": float(cls.rnd(nom)),
                 "Giá trị thực (đ)": float(cls.rnd(real))
             })
         end_d = cls.add_months(start, months)
@@ -64,15 +83,9 @@ class SavingsEngine:
         final_nom = cls.rnd(bal if mode_pay == "Lãi nhập gốc hàng tháng (Lãi kép)" else dep + tot_int)
         early_int = cls.rnd(principal * Decimal("0.001") * Decimal(days) / Decimal("365"))
         return {
-            "dep": cls.rnd(dep),
-            "int": cls.rnd(tot_int),
-            "final": final_nom,
+            "dep": cls.rnd(dep), "int": cls.rnd(tot_int), "final": final_nom,
             "real": cls.rnd(Decimal(str(rows[-1]["Giá trị thực (đ)"]))),
-            "end_d": end_d,
-            "days": days,
-            "eff": rate + bonus,
-            "early": early_int,
-            "df": pd.DataFrame(rows)
+            "end_d": end_d, "days": days, "eff": rate + bonus, "early": early_int, "df": pd.DataFrame(rows)
         }
 
     @classmethod
@@ -84,10 +97,24 @@ class SavingsEngine:
 RATES = {1: 3.5, 3: 3.8, 6: 5.0, 9: 5.2, 12: 5.8, 18: 6.0, 24: 6.1, 36: 6.1}
 TIERS = {"Phổ thông (+0.0%)": 0.0, "Gửi Online (+0.3%)": 0.3, "Khách VIP (+0.5%)": 0.5, "Hưu trí (+0.4%)": 0.4}
 
-st.title("🏦 SmartBank - Hệ Thống Hoạch Định & Tính Tiền Gửi")
+st.title("🏦 SmartBank - Hệ Thống Hoạch Định & Trợ Lý AI Tiền Gửi")
 st.caption("Công cụ hỗ trợ Giao dịch viên tư vấn & Khách hàng tối ưu hóa dòng tiền")
 
 with st.sidebar:
+    st.header("🔐 Mở Khóa Trợ Lý AI")
+    user_pass = st.text_input("Nhập mật khẩu:", type="password", placeholder="Nhập mật khẩu...")
+    is_unlocked = (user_pass == APP_PASSWORD)
+    if user_pass and not is_unlocked:
+        st.error("❌ Sai mật khẩu!")
+    elif is_unlocked:
+        st.success("✅ Đã mở khóa Chatbot")
+
+    secret_key = st.secrets.get("GEMINI_API_KEY", "") if hasattr(st, "secrets") else ""
+    api_key = secret_key
+    if is_unlocked and not secret_key:
+        api_key = st.text_input("Dán Gemini API Key:", type="password", help="Lấy tại https://google.com")
+
+    st.divider()
     st.header("⚙️ Thiết Lập Khoản Gửi")
     calc_mode = st.radio("Chế độ:", ["💰 Tính lãi tiền gửi (Tính xuôi)", "🎯 Hoạch định mục tiêu (Tính ngược)"])
     term_type = st.selectbox("Loại kỳ hạn:", ["Kỳ hạn tiêu chuẩn", "Tùy chỉnh số tháng"])
@@ -128,7 +155,7 @@ c2.metric("Tổng Tiền Lãi", f"+{res['int']:,.0f} đ", f"Lãi thực: {res['e
 c3.metric("Tổng Nhận Đáo Hạn", f"{res['final']:,.0f} đ", f"{months} tháng ({res['days']} ngày)")
 c4.metric("Sức Mua Thực Tế", f"{res['real']:,.0f} đ", f"-{res['final'] - res['real']:,.0f} đ lạm phát", delta_color="inverse")
 
-tab1, tab2, tab3 = st.tabs(["📈 Biểu Đồ Tăng Trưởng", "📅 Bảng Kê Từng Kỳ", "🧾 Phiếu Tư Vấn"])
+tab1, tab2, tab3, tab4 = st.tabs(["📈 Biểu Đồ Tăng Trưởng", "📅 Bảng Kê Từng Kỳ", "🧾 Phiếu Tư Vấn", "🤖 Trợ Lý AI Tư Vấn"])
 df = res["df"]
 
 with tab1:
@@ -146,3 +173,20 @@ with tab3:
     col_l.markdown(f"**Khách hàng:** {cus_name}\n\n**Ngày gửi:** {start_d.strftime('%d/%m/%Y')}\n\n**Ngày đáo hạn:** **{res['end_d'].strftime('%d/%m/%Y')}** ({res['days']} ngày)\n\n**Hình thức:** {pay_mode}")
     col_r.markdown(f"**Lãi cơ bản:** {rate_in:.2f}%/năm\n\n**Ưu đãi:** +{bonus_in:.2f}%/năm ({tier})\n\n**Tổng lãi suất:** **{res['eff']:.2f}%/năm**\n\n**Lãi TB/tháng:** ~{(res['int']/int(months)):,.0f} đ")
     st.warning(f"⚠️ **Lưu ý:** Rút trước ngày **{res['end_d'].strftime('%d/%m/%Y')}** sẽ hưởng lãi không kỳ hạn (~0.1%/năm), tiền lãi chỉ khoảng **{res['early']:,.0f} VNĐ**. Nên chia nhỏ thành 2-3 sổ nếu cần rút vốn linh hoạt.")
+
+with tab4:
+    col_title, col_clear = st.columns([4, 1])
+    col_title.subheader("💬 Chuyên Viên Tư Vấn Tài Chính AI")
+    if col_clear.button("🗑️ Xóa lịch sử"):
+        st.session_state.messages = []
+        st.rerun()
+
+    if not is_unlocked:
+        st.info("🔒 Vui lòng nhập mật khẩu **`28282828`** ở thanh bên trái để mở khóa Trợ lý AI.")
+    elif not api_key:
+        st.warning("👈 Vui lòng dán **Gemini API Key** ở thanh bên trái (hoặc cấu hình trong Secrets) để bắt đầu.")
+    else:
+        if "messages" not in st.session_state or not st.session_state.messages:
+            st.session_state.messages = [{"role": "assistant", "content": f"Xin chào **{cus_name}**! Tôi đã nắm được thông tin khoản gửi **{res['dep']:,.0f} VNĐ** kỳ hạn **{months} tháng** của bạn. Bạn cần tôi tư vấn thêm gì không?"}]
+        for msg in st.session_state.messages:
+            with st.chat_message(msg["role"]):
