@@ -8,14 +8,19 @@ st.set_page_config(page_title="SmartBank - Tính Tiền Gửi & AI", page_icon="
 GEMINI_MODEL, APP_PASSWORD = "gemini-3.5-flash-lite", "28282828"
 st.markdown("<style>.stMetric{background-color:#f8fafc;padding:15px;border-radius:10px;border-left:5px solid #1e3a8a;box-shadow:0 2px 4px rgba(0,0,0,0.05);}</style>", unsafe_allow_html=True)
 
-def ask_gemini(api_key: str, model: str, prompt: str) -> str:
+def handle_chat(api_key: str, model: str, context: str, prompt: str):
     url = f"https://googleapis.com{model}:generateContent?key={api_key}"
-    req = urllib.request.Request(url, data=json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode("utf-8"), headers={"Content-Type": "application/json"}, method="POST")
+    payload = {"contents": [{"parts": [{"text": f"{context}\n\nHỏi: {prompt}"}]}]}
+    req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers={"Content-Type": "application/json"}, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:
-            return json.loads(resp.read().decode("utf-8"))["candidates"][0]["content"]["parts"][0]["text"]
+            reply = json.loads(resp.read().decode("utf-8"))["candidates"][0]["content"]["parts"][0]["text"]
+            st.markdown(reply)
+            st.session_state.messages.append({"role": "assistant", "content": reply})
     except urllib.error.HTTPError as e:
-        raise RuntimeError(f"HTTP {e.code}: {e.read().decode('utf-8')}")
+        st.error(f"Lỗi HTTP {e.code}: {e.read().decode('utf-8')}")
+    except Exception as e:
+        st.error(f"Lỗi kết nối API: {e}")
 
 class SavingsEngine:
     @staticmethod
@@ -157,6 +162,3 @@ with tab4:
             st.session_state.messages.append({"role": "user", "content": prompt})
             with st.chat_message("user"):
                 st.markdown(prompt)
-            context = f"Chuyên viên ngân hàng SmartBank. Khách {cus_name} gửi gốc {res['dep']:,.0f} đ, {months} tháng, lãi {res['eff']:.2f}%/năm, {pay_mode}, tổng lãi {res['int']:,.0f} đ, đáo hạn {res['end_d'].strftime('%d/%m/%Y')}, lãi rút sớm {res['early']:,.0f} đ. Trả lời ngắn gọn."
-            with st.chat_message("assistant"):
-                try:
