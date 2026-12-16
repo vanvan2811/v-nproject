@@ -39,9 +39,12 @@ class SavingsEngine:
             tot_int += interest
             real = nom / ((Decimal("1") + inf_m) ** m)
             rows.append({
-                "Kỳ": m, "Ngày dự kiến": cur_d.strftime("%d/%m/%Y"),
-                "Gốc tích lũy (đ)": float(cls.rnd(dep)), "Lãi kỳ này (đ)": float(cls.rnd(interest)),
-                "Tổng lãi (đ)": float(cls.rnd(tot_int)), "Tổng nhận (đ)": float(cls.rnd(nom)),
+                "Kỳ": m,
+                "Ngày dự kiến": cur_d.strftime("%d/%m/%Y"),
+                "Gốc tích lũy (đ)": float(cls.rnd(dep)),
+                "Lãi kỳ này (đ)": float(cls.rnd(interest)),
+                "Tổng lãi (đ)": float(cls.rnd(tot_int)),
+                "Tổng nhận (đ)": float(cls.rnd(nom)),
                 "Giá trị thực (đ)": float(cls.rnd(real))
             })
 
@@ -50,9 +53,15 @@ class SavingsEngine:
         final_nom = cls.rnd(bal if mode_pay == "Lãi nhập gốc hàng tháng (Lãi kép)" else dep + tot_int)
         early_int = cls.rnd(principal * Decimal("0.001") * Decimal(days) / Decimal("365"))
         return {
-            "dep": cls.rnd(dep), "int": cls.rnd(tot_int), "final": final_nom,
+            "dep": cls.rnd(dep),
+            "int": cls.rnd(tot_int),
+            "final": final_nom,
             "real": cls.rnd(Decimal(str(rows[-1]["Giá trị thực (đ)"]))),
-            "end_d": end_d, "days": days, "eff": rate + bonus, "early": early_int, "df": pd.DataFrame(rows)
+            "end_d": end_d,
+            "days": days,
+            "eff": rate + bonus,
+            "early": early_int,
+            "df": pd.DataFrame(rows)
         }
 
     @classmethod
@@ -132,8 +141,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
-        principal_to_run = Decimal(str(principal_input))
-
-    result = SavingsEngine.calculate_forward(
-        principal=principal_to_run,
