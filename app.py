@@ -1,40 +1,27 @@
 import streamlit as st
 import pandas as pd
-import calendar
-import json
-import urllib.request
-import urllib.error
+import calendar, json, urllib.request, urllib.error
 from decimal import Decimal, ROUND_HALF_UP
 from datetime import date
 
 st.set_page_config(page_title="SmartBank - Tính Tiền Gửi & AI", page_icon="🏦", layout="wide")
 GEMINI_MODEL = "gemini-3.5-flash-lite"
-
 st.markdown("<style>.stMetric{background-color:#f8fafc;padding:15px;border-radius:10px;border-left:5px solid #1e3a8a;box-shadow:0 2px 4px rgba(0,0,0,0.05);}</style>", unsafe_allow_html=True)
 
 def ask_gemini(api_key: str, model: str, prompt: str) -> str:
     url = f"https://googleapis.com{model}:generateContent?key={api_key}"
-    payload = {"contents": [{"parts": [{"text": prompt}]}]}
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST"
-    )
+    req = urllib.request.Request(url, data=json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode("utf-8"), headers={"Content-Type": "application/json"}, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-            return data["candidates"][0]["content"]["parts"][0]["text"]
+            return json.loads(resp.read().decode("utf-8"))["candidates"][0]["content"]["parts"][0]["text"]
     except urllib.error.HTTPError as e:
-        err_body = e.read().decode("utf-8")
-        raise RuntimeError(f"HTTP {e.code}: {err_body}")
+        raise RuntimeError(f"HTTP {e.code}: {e.read().decode('utf-8')}")
 
 class SavingsEngine:
     @staticmethod
     def add_months(d: date, m: int) -> date:
         month = d.month - 1 + m
-        year = d.year + month // 12
-        month = month % 12 + 1
+        year, month = d.year + month // 12, month % 12 + 1
         return date(year, month, min(d.day, calendar.monthrange(year, month)[1]))
 
     @staticmethod
@@ -43,11 +30,8 @@ class SavingsEngine:
 
     @classmethod
     def run(cls, principal: Decimal, rate: Decimal, bonus: Decimal, months: int, mode_pay: str, add_m: Decimal, inf: Decimal, start: date) -> dict:
-        eff_rate = (rate + bonus) / Decimal("100")
-        m_rate = eff_rate / Decimal("12")
-        inf_m = (inf / Decimal("100")) / Decimal("12")
+        m_rate, inf_m = ((rate + bonus) / Decimal("100")) / Decimal("12"), ((inf / Decimal("100")) / Decimal("12"))
         bal, dep, tot_int, rows = principal, principal, Decimal("0"), []
-
         for m in range(1, months + 1):
             cur_d = cls.add_months(start, m)
             add_now = add_m if m > 1 else Decimal("0")
@@ -61,22 +45,12 @@ class SavingsEngine:
                 nom = dep + tot_int + interest
             tot_int += interest
             real = nom / ((Decimal("1") + inf_m) ** m)
-            rows.append({
-                "Kỳ": m, "Ngày dự kiến": cur_d.strftime("%d/%m/%Y"),
-                "Gốc tích lũy (đ)": float(cls.rnd(dep)), "Lãi kỳ này (đ)": float(cls.rnd(interest)),
-                "Tổng lãi (đ)": float(cls.rnd(tot_int)), "Tổng nhận (đ)": float(cls.rnd(nom)),
-                "Giá trị thực (đ)": float(cls.rnd(real))
-            })
-
+            rows.append({"Kỳ": m, "Ngày dự kiến": cur_d.strftime("%d/%m/%Y"), "Gốc tích lũy (đ)": float(cls.rnd(dep)), "Lãi kỳ này (đ)": float(cls.rnd(interest)), "Tổng lãi (đ)": float(cls.rnd(tot_int)), "Tổng nhận (đ)": float(cls.rnd(nom)), "Giá trị thực (đ)": float(cls.rnd(real))})
         end_d = cls.add_months(start, months)
         days = (end_d - start).days
         final_nom = cls.rnd(bal if mode_pay == "Lãi nhập gốc hàng tháng (Lãi kép)" else dep + tot_int)
         early_int = cls.rnd(principal * Decimal("0.001") * Decimal(days) / Decimal("365"))
-        return {
-            "dep": cls.rnd(dep), "int": cls.rnd(tot_int), "final": final_nom,
-            "real": cls.rnd(Decimal(str(rows[-1]["Giá trị thực (đ)"]))),
-            "end_d": end_d, "days": days, "eff": rate + bonus, "early": early_int, "df": pd.DataFrame(rows)
-        }
+        return {"dep": cls.rnd(dep), "int": cls.rnd(tot_int), "final": final_nom, "real": cls.rnd(Decimal(str(rows[-1]["Giá trị thực (đ)"]))), "end_d": end_d, "days": days, "eff": rate + bonus, "early": early_int, "df": pd.DataFrame(rows)}
 
     @classmethod
     def reverse(cls, target: Decimal, rate: Decimal, bonus: Decimal, months: int, mode_pay: str) -> Decimal:
@@ -102,15 +76,13 @@ def main():
             months = st.selectbox("Kỳ hạn (Tháng):", list(RATES.keys()), index=4, format_func=lambda x: f"{x} tháng ({RATES[x]}%/năm)")
             def_rate = RATES[months]
         else:
-            months = st.number_input("Số tháng gửi:", 1, 120, 12)
-            def_rate = 5.5
+            months, def_rate = st.number_input("Số tháng gửi:", 1, 120, 12), 5.5
 
         if calc_mode == "💰 Tính lãi tiền gửi (Tính xuôi)":
             p_in = st.number_input("Tiền gửi ban đầu (VNĐ):", 1_000_000, 100_000_000_000, 100_000_000, 5_000_000)
             add_in = st.number_input("Gửi góp mỗi tháng (VNĐ):", 0, 10_000_000_000, 0, 1_000_000)
         else:
-            t_in = st.number_input("Số tiền mục tiêu (VNĐ):", 5_000_000, 500_000_000_000, 500_000_000, 10_000_000)
-            add_in = 0
+            t_in, add_in = st.number_input("Số tiền mục tiêu (VNĐ):", 5_000_000, 500_000_000_000, 500_000_000, 10_000_000), 0
 
         rate_in = st.number_input("Lãi suất niêm yết (%/năm):", 0.1, 25.0, float(def_rate), 0.1)
         tier = st.selectbox("Ưu đãi cộng thêm:", list(TIERS.keys()))
@@ -168,16 +140,19 @@ def main():
         else:
             if "messages" not in st.session_state or not st.session_state.messages:
                 st.session_state.messages = [{"role": "assistant", "content": f"Xin chào **{cus_name}**! Tôi đã nắm được thông tin khoản gửi **{res['dep']:,.0f} VNĐ** kỳ hạn **{months} tháng** của bạn. Bạn cần tư vấn thêm gì không?"}]
-
             for msg in st.session_state.messages:
                 with st.chat_message(msg["role"]):
                     st.markdown(msg["content"])
-
             if prompt := st.chat_input("Nhập câu hỏi của bạn..."):
                 st.session_state.messages.append({"role": "user", "content": prompt})
                 with st.chat_message("user"):
                     st.markdown(prompt)
-
                 context = f"Chuyên viên ngân hàng SmartBank. Khách {cus_name} gửi gốc {res['dep']:,.0f} đ, {months} tháng, lãi {res['eff']:.2f}%/năm, {pay_mode}, tổng lãi {res['int']:,.0f} đ, đáo hạn {res['end_d'].strftime('%d/%m/%Y')}, lãi rút sớm {res['early']:,.0f} đ. Trả lời ngắn gọn."
                 with st.chat_message("assistant"):
                     try:
+                        reply = ask_gemini(api_key, GEMINI_MODEL, f"{context}\n\nHỏi: {prompt}")
+                        st.markdown(reply)
+                        st.session_state.messages.append({"role": "assistant", "content": reply})
+                    except Exception as e:
+                        st.error(f"Lỗi API: {e}")
+
