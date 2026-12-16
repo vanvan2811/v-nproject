@@ -8,17 +8,7 @@ from google import genai
 st.set_page_config(page_title="SmartBank - Tính Tiền Gửi & AI", page_icon="🏦", layout="wide")
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 
-st.markdown("""
-    <style>
-    .stMetric {
-        background-color: #f8fafc;
-        padding: 15px;
-        border-radius: 10px;
-        border-left: 5px solid #1e3a8a;
-        box-shadow: 0 2px 4px rgba(0,0,0,0.05);
-    }
-    </style>
-""", unsafe_allow_html=True)
+st.markdown("<style>.stMetric{background-color:#f8fafc;padding:15px;border-radius:10px;border-left:5px solid #1e3a8a;box-shadow:0 2px 4px rgba(0,0,0,0.05);}</style>", unsafe_allow_html=True)
 
 class SavingsEngine:
     @staticmethod
@@ -53,12 +43,9 @@ class SavingsEngine:
             tot_int += interest
             real = nom / ((Decimal("1") + inf_m) ** m)
             rows.append({
-                "Kỳ": m,
-                "Ngày dự kiến": cur_d.strftime("%d/%m/%Y"),
-                "Gốc tích lũy (đ)": float(cls.rnd(dep)),
-                "Lãi kỳ này (đ)": float(cls.rnd(interest)),
-                "Tổng lãi (đ)": float(cls.rnd(tot_int)),
-                "Tổng nhận (đ)": float(cls.rnd(nom)),
+                "Kỳ": m, "Ngày dự kiến": cur_d.strftime("%d/%m/%Y"),
+                "Gốc tích lũy (đ)": float(cls.rnd(dep)), "Lãi kỳ này (đ)": float(cls.rnd(interest)),
+                "Tổng lãi (đ)": float(cls.rnd(tot_int)), "Tổng nhận (đ)": float(cls.rnd(nom)),
                 "Giá trị thực (đ)": float(cls.rnd(real))
             })
 
@@ -67,15 +54,9 @@ class SavingsEngine:
         final_nom = cls.rnd(bal if mode_pay == "Lãi nhập gốc hàng tháng (Lãi kép)" else dep + tot_int)
         early_int = cls.rnd(principal * Decimal("0.001") * Decimal(days) / Decimal("365"))
         return {
-            "dep": cls.rnd(dep),
-            "int": cls.rnd(tot_int),
-            "final": final_nom,
+            "dep": cls.rnd(dep), "int": cls.rnd(tot_int), "final": final_nom,
             "real": cls.rnd(Decimal(str(rows[-1]["Giá trị thực (đ)"]))),
-            "end_d": end_d,
-            "days": days,
-            "eff": rate + bonus,
-            "early": early_int,
-            "df": pd.DataFrame(rows)
+            "end_d": end_d, "days": days, "eff": rate + bonus, "early": early_int, "df": pd.DataFrame(rows)
         }
 
     @classmethod
@@ -94,7 +75,6 @@ def main():
     with st.sidebar:
         st.header("🔑 Cấu Hình Trợ Lý AI")
         api_key = st.text_input("Nhập Gemini API Key:", type="password", help="Dán mã API Key từ Google AI Studio")
-
         st.divider()
         st.header("⚙️ Thiết Lập Khoản Gửi")
         calc_mode = st.radio("Chế độ:", ["💰 Tính lãi tiền gửi (Tính xuôi)", "🎯 Hoạch định mục tiêu (Tính ngược)"])
@@ -159,7 +139,7 @@ def main():
 
     with tab4:
         col_title, col_clear = st.columns([4, 1])
-        col_title.subheader("💬 Chuyên Viên Tư Vấn Tài Chính AI (SmartBank Assistant)")
+        col_title.subheader("💬 Chuyên Viên Tư Vấn Tài Chính AI")
         if col_clear.button("🗑️ Xóa lịch sử chat"):
             st.session_state.messages = []
             st.rerun()
@@ -167,23 +147,27 @@ def main():
         if not api_key:
             st.warning("👈 Vui lòng nhập **Gemini API Key** ở thanh công cụ bên trái để kích hoạt Chatbot.")
         else:
-            if "messages" not in st.session_state or len(st.session_state.messages) == 0:
-                st.session_state.messages = [{"role": "assistant", "content": f"Xin chào **{cus_name}**! Tôi đã nắm được thông tin khoản gửi **{res['dep']:,.0f} VNĐ** kỳ hạn **{months} tháng** của bạn. Bạn cần tôi tư vấn thêm về cách chia sổ, tối ưu lãi suất hay so sánh phương án gửi nào không?"}]
+            if "messages" not in st.session_state or not st.session_state.messages:
+                st.session_state.messages = [{"role": "assistant", "content": f"Xin chào **{cus_name}**! Tôi đã nắm được thông tin khoản gửi **{res['dep']:,.0f} VNĐ** kỳ hạn **{months} tháng** của bạn. Bạn cần tư vấn thêm gì không?"}]
 
             for msg in st.session_state.messages:
                 with st.chat_message(msg["role"]):
                     st.markdown(msg["content"])
 
-            if prompt := st.chat_input("Nhập câu hỏi của bạn (VD: Tôi nên chia sổ thế nào để rút linh hoạt?)..."):
+            if prompt := st.chat_input("Nhập câu hỏi của bạn..."):
                 st.session_state.messages.append({"role": "user", "content": prompt})
                 with st.chat_message("user"):
                     st.markdown(prompt)
 
-                context = f"Bạn là chuyên viên tư vấn ngân hàng SmartBank. Khách hàng {cus_name} đang tính khoản gửi gốc {res['dep']:,.0f} VNĐ, kỳ hạn {months} tháng, lãi suất {res['eff']:.2f}%/năm, hình thức {pay_mode}, tổng lãi {res['int']:,.0f} VNĐ, tổng nhận {res['final']:,.0f} VNĐ, đáo hạn {res['end_d'].strftime('%d/%m/%Y')}, lãi rút trước hạn {res['early']:,.0f} VNĐ. Trả lời ngắn gọn, dễ hiểu dựa trên số liệu này."
-
+                context = f"Chuyên viên ngân hàng SmartBank. Khách {cus_name} gửi gốc {res['dep']:,.0f} đ, {months} tháng, lãi {res['eff']:.2f}%/năm, {pay_mode}, tổng lãi {res['int']:,.0f} đ, đáo hạn {res['end_d'].strftime('%d/%m/%Y')}, lãi rút sớm {res['early']:,.0f} đ. Trả lời ngắn gọn."
                 with st.chat_message("assistant"):
                     try:
                         client = genai.Client(api_key=api_key)
-                        response = client.models.generate_content(model=GEMINI_MODEL, contents=f"{context}\n\nCâu hỏi: {prompt}")
-                        reply = response.text
-                        st.markdown(reply)
+                        response = client.models.generate_content(model=GEMINI_MODEL, contents=f"{context}\n\nHỏi: {prompt}")
+                        st.markdown(response.text)
+                        st.session_state.messages.append({"role": "assistant", "content": response.text})
+                    except Exception as e:
+                        st.error(f"Lỗi API: {e}")
+
+if __name__ == "__main__":
+    main()
