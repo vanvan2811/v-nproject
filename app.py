@@ -4,9 +4,8 @@ import calendar, json, urllib.request, urllib.error
 from decimal import Decimal, ROUND_HALF_UP
 from datetime import date
 
-st.set_page_config(page_title="SmartBank - Tính Tiền Gửi & Tư Vấn AI", page_icon="🏦", layout="wide")
-GEMINI_MODEL = "gemini-3.5-flash-lite"
-APP_PASSWORD = "28282828"
+st.set_page_config(page_title="SmartBank - Ngân Hàng Số & Tư Vấn AI", page_icon="🏦", layout="wide")
+GEMINI_MODEL, APP_PASSWORD = "gemini-3.5-flash-lite", "28282828"
 
 st.markdown("""
 <style>
@@ -18,69 +17,10 @@ st.markdown("""
 def ask_ai(api_key: str, context: str, history: list, user_text: str) -> str:
     url = f"https://googleapis.com{GEMINI_MODEL}:generateContent?key={api_key}"
     recent = "\n".join([f"{'Khách' if m['role']=='user' else 'Tư vấn viên'}: {m['content']}" for m in history[-4:]])
-    full_prompt = f"{context}\n\nLịch sử trò chuyện gần đây:\n{recent}\n\nKhách hàng vừa nhắn: {user_text}\nHãy trả lời thân thiện, chuyên nghiệp, đi thẳng vào trọng tâm và gợi mở thêm dịch vụ phù hợp."
-    req = urllib.request.Request(url, data=json.dumps({"contents": [{"parts": [{"text": full_prompt}]}]}).encode("utf-8"), headers={"Content-Type": "application/json"}, method="POST")
+    prompt = f"{context}\n\nLịch sử chat:\n{recent}\n\nKhách hỏi: {user_text}\nTrả lời ngắn gọn, thân thiện, chuyên nghiệp."
+    req = urllib.request.Request(url, data=json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode("utf-8"), headers={"Content-Type": "application/json"}, method="POST")
     with urllib.request.urlopen(req, timeout=30) as resp:
         return json.loads(resp.read().decode("utf-8"))["candidates"][0]["content"]["parts"][0]["text"]
-
-def render_chatbot(is_unlocked: bool, api_key: str, cus_name: str, res: dict, months: int, pay_mode: str):
-    c1, c2 = st.columns([4, 1])
-    c1.subheader("💬 Chuyên Viên Tư Vấn Dịch Vụ Ngân Hàng AI")
-    if c2.button("🗑️ Làm mới chat"):
-        st.session_state.messages = []
-        st.rerun()
-
-    if not is_unlocked:
-        st.info("🔒 Vui lòng nhập mật khẩu **`28282828`** ở thanh bên trái để trò chuyện cùng Chuyên viên AI.")
-        return
-    if not api_key:
-        st.warning("👈 Vui lòng dán **Gemini API Key** ở thanh bên trái để kích hoạt trợ lý.")
-        return
-
-    if "messages" not in st.session_state or not st.session_state.messages:
-        st.session_state.messages = [{"role": "assistant", "content": f"Chào **{cus_name}**! 👋 Tôi là Trợ lý Tư vấn Tài chính của **SmartBank**. Tôi đã xem qua gói gửi **{res['dep']:,.0f} VNĐ** ({months} tháng) của bạn. Bạn cần tôi tư vấn cách tối ưu lãi suất, chia nhỏ sổ, hay tìm hiểu thêm các dịch vụ thẻ & vay cầm cố sổ không?"}]
-
-    st.caption("💡 **Gợi ý hỏi nhanh:**")
-    q_cols = st.columns(3)
-    quick_q = None
-    if q_cols[0].button("📊 Tư vấn cách chia nhỏ sổ"): quick_q = "Với số tiền này tôi nên chia thành mấy sổ tiết kiệm để linh hoạt rút vốn?"
-    if q_cols[1].button("💳 Vay cầm cố sổ khi cần gấp"): quick_q = "Nếu đang gửi mà tôi cần tiền gấp thì SmartBank có dịch vụ gì để không bị mất lãi?"
-    if q_cols[2].button("🌟 Đặc quyền Khách VIP & Thẻ"): quick_q = "Gửi tiết kiệm tại SmartBank có được ưu đãi mở thẻ tín dụng hoặc nâng hạng VIP không?"
-
-    for msg in st.session_state.messages:
-        with st.chat_message(msg["role"]):
-            st.markdown(msg["content"])
-
-    user_input = st.chat_input("Nhắn tin cho chuyên viên tư vấn SmartBank...")
-    prompt = quick_q or user_input
-
-    if prompt:
-        st.session_state.messages.append({"role": "user", "content": prompt})
-        with st.chat_message("user"):
-            st.markdown(prompt)
-
-        context = (
-            f"Bạn là Chuyên viên Tư vấn Khách hàng Cá nhân của ngân hàng SmartBank, giao tiếp lịch sự, ấm áp, xưng 'tôi' và gọi khách là '{cus_name}'. "
-            f"Thông số khoản gửi khách đang tính: Gốc {res['dep']:,.0f} VNĐ, kỳ hạn {months} tháng, tổng lãi suất {res['eff']:.2f}%/năm, "
-            f"hình thức '{pay_mode}', lãi dự kiến {res['int']:,.0f} VNĐ, tổng nhận đáo hạn {res['final']:,.0f} VNĐ (ngày {res['end_d'].strftime('%d/%m/%Y')}), "
-            f"lãi rút trước hạn {res['early']:,.0f} VNĐ. "
-            f"Danh mục dịch vụ SmartBank để bạn chủ động tư vấn khi phù hợp: "
-            f"1) Tiết kiệm Online (+0.3%/năm so với tại quầy); "
-            f"2) Tiết kiệm Tích lũy gửi góp hàng tháng; "
-            f"3) Vay cầm cố sổ tiết kiệm (hạn mức tới 95% giá trị sổ, giải ngân 5 phút, giúp khách có tiền gấp mà vẫn giữ nguyên lãi suất sổ); "
-            f"4) Mở thẻ tín dụng hạn mức tự động dựa trên sổ tiết kiệm (miễn chứng minh thu nhập); "
-            f"5) Đặc quyền SmartBank Priority/VIP (+0.5%/năm, miễn phí chuyển tiền, phòng chờ sân bay) cho khách gửi từ 500 triệu VNĐ."
-        )
-        with st.chat_message("assistant"):
-            with st.spinner("Chuyên viên đang soạn tư vấn..."):
-                try:
-                    reply = ask_ai(api_key, context, st.session_state.messages[:-1], prompt)
-                    st.markdown(reply)
-                    st.session_state.messages.append({"role": "assistant", "content": reply})
-                except urllib.error.HTTPError as e:
-                    st.error(f"Lỗi API ({e.code}): Vui lòng kiểm tra lại API Key.")
-                except Exception as e:
-                    st.error(f"Lỗi kết nối: {e}")
 
 class SavingsEngine:
     @staticmethod
@@ -126,15 +66,15 @@ class SavingsEngine:
 RATES = {1: 3.5, 3: 3.8, 6: 5.0, 9: 5.2, 12: 5.8, 18: 6.0, 24: 6.1, 36: 6.1}
 TIERS = {"Phổ thông (+0.0%)": 0.0, "Gửi Online (+0.3%)": 0.3, "Khách VIP (+0.5%)": 0.5, "Hưu trí (+0.4%)": 0.4}
 
-st.title("🏦 SmartBank - Hệ Thống Hoạch Định & Trợ Lý AI Tiền Gửi")
-st.caption("Công cụ hỗ trợ Giao dịch viên tư vấn & Khách hàng tối ưu hóa dòng tiền")
+st.title("🏦 SmartBank - Hệ Thống Tính Tiền Gửi & Tư Vấn Dịch Vụ AI")
+st.caption("Giải pháp hoạch định tài chính thông minh dành cho Khách hàng & Giao dịch viên")
 
 with st.sidebar:
     st.header("🔐 Mở Khóa Trợ Lý AI")
-    user_pass = st.text_input("Nhập mật khẩu:", type="password", placeholder="Nhập mật khẩu...")
+    user_pass = st.text_input("Mật khẩu mở khóa:", type="password", placeholder="Nhập mật khẩu...")
     is_unlocked = (user_pass == APP_PASSWORD)
     if user_pass and not is_unlocked: st.error("❌ Sai mật khẩu!")
-    elif is_unlocked: st.success("✅ Đã mở khóa Chatbot")
+    elif is_unlocked: st.success("✅ Đã mở khóa Trợ lý AI")
 
     secret_key = st.secrets.get("GEMINI_API_KEY", "") if hasattr(st, "secrets") else ""
     api_key = secret_key if secret_key else (st.text_input("Dán Gemini API Key:", type="password") if is_unlocked else "")
@@ -165,3 +105,47 @@ with st.sidebar:
         inf_in = st.slider("Dự báo lạm phát (%/năm):", 0.0, 15.0, 3.5, 0.5)
         cus_name = st.text_input("Tên khách hàng:", "Quý khách hàng")
 
+if calc_mode == "🎯 Hoạch định mục tiêu (Tính ngược)":
+    p_run = SavingsEngine.reverse(Decimal(str(t_in)), Decimal(str(rate_in)), Decimal(str(bonus_in)), int(months), pay_mode)
+    st.info(f"💡 Để đạt mục tiêu **{t_in:,.0f} VNĐ** sau **{months} tháng** (lãi **{rate_in + bonus_in:.2f}%/năm**), bạn cần gửi ban đầu: **{p_run:,.0f} VNĐ**.")
+else:
+    p_run = Decimal(str(p_in))
+
+res = SavingsEngine.run(p_run, Decimal(str(rate_in)), Decimal(str(bonus_in)), int(months), pay_mode, Decimal(str(add_in)), Decimal(str(inf_in)), start_d)
+
+st.subheader("📊 Tổng Quan Khoản Tiết Kiệm")
+c1, c2, c3, c4 = st.columns(4)
+c1.metric("Tổng Tiền Gốc", f"{res['dep']:,.0f} đ", f"Gốc đầu: {p_run:,.0f} đ" if add_in > 0 else "Gửi 1 lần")
+c2.metric("Tổng Tiền Lãi", f"+{res['int']:,.0f} đ", f"Lãi thực: {res['eff']:.2f}%/năm")
+c3.metric("Tổng Nhận Đáo Hạn", f"{res['final']:,.0f} đ", f"{months} tháng ({res['days']} ngày)")
+c4.metric("Sức Mua Thực Tế", f"{res['real']:,.0f} đ", f"-{res['final'] - res['real']:,.0f} đ lạm phát", delta_color="inverse")
+
+tab1, tab2, tab3, tab4 = st.tabs(["📈 Biểu Đồ Tăng Trưởng", "📅 Bảng Kê Từng Kỳ", "🧾 Phiếu Tư Vấn", "🤖 Trợ Lý AI Tư Vấn"])
+df = res["df"]
+
+with tab1: st.area_chart(df.set_index("Kỳ")[["Gốc tích lũy (đ)", "Tổng nhận (đ)", "Giá trị thực (đ)"]])
+with tab2:
+    fmt_df = df.copy()
+    for col in ["Gốc tích lũy (đ)", "Lãi kỳ này (đ)", "Tổng lãi (đ)", "Tổng nhận (đ)", "Giá trị thực (đ)"]:
+        fmt_df[col] = fmt_df[col].apply(lambda x: f"{x:,.0f}")
+    st.dataframe(fmt_df, hide_index=True)
+    st.download_button("📥 Tải Bảng Kê (CSV)", df.to_csv(index=False).encode("utf-8-sig"), "Bang_Ke_Tiet_Kiem.csv", "text/csv")
+with tab3:
+    col_l, col_r = st.columns(2)
+    col_l.markdown(f"**Khách hàng:** {cus_name}\n\n**Ngày gửi:** {start_d.strftime('%d/%m/%Y')}\n\n**Ngày đáo hạn:** **{res['end_d'].strftime('%d/%m/%Y')}** ({res['days']} ngày)\n\n**Hình thức:** {pay_mode}")
+    col_r.markdown(f"**Lãi cơ bản:** {rate_in:.2f}%/năm\n\n**Ưu đãi:** +{bonus_in:.2f}%/năm ({tier})\n\n**Tổng lãi suất:** **{res['eff']:.2f}%/năm**\n\n**Lãi TB/tháng:** ~{(res['int']/int(months)):,.0f} đ")
+    st.warning(f"⚠️ **Lưu ý:** Rút trước ngày **{res['end_d'].strftime('%d/%m/%Y')}** sẽ hưởng lãi không kỳ hạn (~0.1%/năm), tiền lãi chỉ khoảng **{res['early']:,.0f} VNĐ**.")
+with tab4:
+    ct1, ct2 = st.columns([4, 1])
+    ct1.subheader("💬 Chuyên Viên Tư Vấn Dịch Vụ SmartBank")
+    if ct2.button("🗑️ Làm mới"): st.session_state.messages = []; st.rerun()
+    if not is_unlocked: st.info("🔒 Nhập mật khẩu **`28282828`** ở thanh bên trái để trò chuyện cùng Chuyên viên AI.")
+    elif not api_key: st.warning("👈 Vui lòng dán **Gemini API Key** ở thanh bên trái (hoặc lưu trong Secrets) để kích hoạt.")
+    else:
+        if "messages" not in st.session_state or not st.session_state.messages:
+            st.session_state.messages = [{"role": "assistant", "content": f"Chào **{cus_name}**! 👋 Tôi là Chuyên viên Tư vấn của **SmartBank**. Tôi đã nắm được gói gửi **{res['dep']:,.0f} VNĐ** ({months} tháng) của bạn. Bạn cần tư vấn cách chia sổ, vay cầm cố sổ hay ưu đãi thẻ VIP không?"}]
+        q1, q2, q3 = st.columns(3)
+        quick = "Nên chia thành mấy sổ tiết kiệm để rút linh hoạt?" if q1.button("📊 Tư vấn chia nhỏ sổ") else ("Cần tiền gấp mà không muốn mất lãi thì dùng dịch vụ gì?" if q2.button("💳 Vay cầm cố sổ tiết kiệm") else ("Gửi tiết kiệm có được mở thẻ tín dụng hoặc nâng hạng VIP không?" if q3.button("🌟 Đặc quyền VIP & Thẻ") else None))
+        for m in st.session_state.messages:
+            with st.chat_message(m["role"]): st.markdown(m["content"])
+        if prompt := (quick or st.chat_input("Nhắn tin cho chuyên viên SmartBank...")):
