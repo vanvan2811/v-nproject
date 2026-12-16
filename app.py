@@ -168,12 +168,7 @@ def main():
             st.warning("👈 Vui lòng nhập **Gemini API Key** ở thanh công cụ bên trái để kích hoạt Chatbot.")
         else:
             if "messages" not in st.session_state or len(st.session_state.messages) == 0:
-                st.session_state.messages = [
-                    {
-                        "role": "assistant",
-                        "content": f"Xin chào **{cus_name}**! Tôi đã nắm được thông tin khoản gửi **{res['dep']:,.0f} VNĐ** kỳ hạn **{months} tháng** của bạn. Bạn cần tôi tư vấn thêm về cách chia sổ, tối ưu lãi suất hay so sánh phương án gửi nào không?"
-                    }
-                ]
+                st.session_state.messages = [{"role": "assistant", "content": f"Xin chào **{cus_name}**! Tôi đã nắm được thông tin khoản gửi **{res['dep']:,.0f} VNĐ** kỳ hạn **{months} tháng** của bạn. Bạn cần tôi tư vấn thêm về cách chia sổ, tối ưu lãi suất hay so sánh phương án gửi nào không?"}]
 
             for msg in st.session_state.messages:
                 with st.chat_message(msg["role"]):
@@ -184,10 +179,11 @@ def main():
                 with st.chat_message("user"):
                     st.markdown(prompt)
 
-                context = (
-                    f"Bạn là chuyên viên tư vấn ngân hàng SmartBank chuyên nghiệp, tận tâm. "
-                    f"Khách hàng tên {cus_name} đang xem bảng tính với thông số thực tế: "
-                    f"Tổng tiền gốc: {res['dep']:,.0f} VNĐ, Kỳ hạn: {months} tháng, "
-                    f"Lãi suất tổng: {res['eff']:.2f}%/năm, Hình thức: {pay_mode}, "
-                    f"Tổng lãi dự kiến: {res['int']:,.0f} VNĐ, Tổng nhận đáo hạn: {res['final']:,.0f} VNĐ, "
-                    f"Ngày đáo hạn: {res['end_d'].strftime('%d/%m/%Y')}, Lãi rút trước hạn: {res['early']:,.0f} VNĐ. "
+                context = f"Bạn là chuyên viên tư vấn ngân hàng SmartBank. Khách hàng {cus_name} đang tính khoản gửi gốc {res['dep']:,.0f} VNĐ, kỳ hạn {months} tháng, lãi suất {res['eff']:.2f}%/năm, hình thức {pay_mode}, tổng lãi {res['int']:,.0f} VNĐ, tổng nhận {res['final']:,.0f} VNĐ, đáo hạn {res['end_d'].strftime('%d/%m/%Y')}, lãi rút trước hạn {res['early']:,.0f} VNĐ. Trả lời ngắn gọn, dễ hiểu dựa trên số liệu này."
+
+                with st.chat_message("assistant"):
+                    try:
+                        client = genai.Client(api_key=api_key)
+                        response = client.models.generate_content(model=GEMINI_MODEL, contents=f"{context}\n\nCâu hỏi: {prompt}")
+                        reply = response.text
+                        st.markdown(reply)
