@@ -4,277 +4,135 @@ import calendar
 from decimal import Decimal, ROUND_HALF_UP
 from datetime import datetime, date
 
-# ==========================================
-# 1. CẤU HÌNH TRANG & GIAO DIỆN (UI/UX)
-# ==========================================
-st.set_page_config(
-    page_title="SmartBank - Tính Tiền Gửi Tiết Kiệm",
-    page_icon="🏦",
-    layout="wide",
-    initial_sidebar_state="expanded"
-)
+st.set_page_config(page_title="SmartBank - Tính Tiền Gửi", page_icon="🏦", layout="wide")
 
-st.markdown("""
-    <style>
-    .main-header {
-        font-size: 2rem;
-        font-weight: 700;
-        color: #1E3A8A;
-        margin-bottom: 0.2rem;
-    }
-    .sub-header {
-        font-size: 1rem;
-        color: #64748B;
-        margin-bottom: 1.5rem;
-    }
-    </style>
-""", unsafe_allow_html=True)
-
-
-# ==========================================
-# 2. TẦNG NGHIỆP VỤ TÀI CHÍNH (CORE LOGIC)
-# ==========================================
 class SavingsEngine:
-    """Xử lý tính toán tài chính chuẩn ngân hàng, không phụ thuộc thư viện ngoài."""
-
     @staticmethod
-    def add_months(source_date: date, months: int) -> date:
-        month = source_date.month - 1 + months
-        year = source_date.year + month // 12
+    def add_months(d: date, m: int) -> date:
+        month = d.month - 1 + m
+        year = d.year + month // 12
         month = month % 12 + 1
-        day = min(source_date.day, calendar.monthrange(year, month)[1])
-        return date(year, month, day)
+        return date(year, month, min(d.day, calendar.monthrange(year, month)[1]))
 
     @staticmethod
-    def round_vnd(amount: Decimal) -> Decimal:
-        return amount.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+    def rnd(val: Decimal) -> Decimal:
+        return val.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
 
     @classmethod
-    def calculate_forward(
-        cls,
-        principal: Decimal,
-        annual_rate: Decimal,
-        bonus_rate: Decimal,
-        months: int,
-        compounding_type: str,
-        monthly_addition: Decimal = Decimal("0"),
-        inflation_rate: Decimal = Decimal("0"),
-        start_date: date = date.today()
-    ) -> dict:
-        effective_rate = (annual_rate + bonus_rate) / Decimal("100")
-        monthly_rate = effective_rate / Decimal("12")
-        inf_monthly = (inflation_rate / Decimal("100")) / Decimal("12")
-
-        schedule = []
-        current_balance = principal
-        total_deposited = principal
-        total_interest = Decimal("0")
+    def run(cls, principal: Decimal, rate: Decimal, bonus: Decimal, months: int, mode_pay: str, add_m: Decimal, inf: Decimal, start: date) -> dict:
+        eff_rate = (rate + bonus) / Decimal("100")
+        m_rate = eff_rate / Decimal("12")
+        inf_m = (inf / Decimal("100")) / Decimal("12")
+        bal, dep, tot_int, rows = principal, principal, Decimal("0"), []
 
         for m in range(1, months + 1):
-            current_date = cls.add_months(start_date, m)
-
-            deposit_this_month = monthly_addition if m > 1 else Decimal("0")
-            current_balance += deposit_this_month
-            total_deposited += deposit_this_month
-
-            if compounding_type == "Lãi nhập gốc hàng tháng (Lãi kép)":
-                interest_this_month = current_balance * monthly_rate
-                current_balance += interest_this_month
-                nominal_total = current_balance
+            cur_d = cls.add_months(start, m)
+            add_now = add_m if m > 1 else Decimal("0")
+            bal += add_now
+            dep += add_now
+            interest = bal * m_rate
+            if mode_pay == "Lãi nhập gốc hàng tháng (Lãi kép)":
+                bal += interest
+                nom = bal
             else:
-                interest_this_month = current_balance * monthly_rate
-                nominal_total = total_deposited + total_interest + interest_this_month
-
-            total_interest += interest_this_month
-            real_value = nominal_total / ((Decimal("1") + inf_monthly) ** m)
-
-            schedule.append({
-                "Kỳ (Tháng)": m,
-                "Ngày dự kiến": current_date.strftime("%d/%m/%Y"),
-                "Tiền gốc tích lũy (đ)": float(cls.round_vnd(total_deposited)),
-                "Tiền lãi kỳ này (đ)": float(cls.round_vnd(interest_this_month)),
-                "Tổng lãi cộng dồn (đ)": float(cls.round_vnd(total_interest)),
-                "Tổng giá trị nhận (đ)": float(cls.round_vnd(nominal_total)),
-                "Giá trị thực (Trừ lạm phát)": float(cls.round_vnd(real_value))
+                nom = dep + tot_int + interest
+            tot_int += interest
+            real = nom / ((Decimal("1") + inf_m) ** m)
+            rows.append({
+                "Kỳ": m, "Ngày dự kiến": cur_d.strftime("%d/%m/%Y"),
+                "Gốc tích lũy (đ)": float(cls.rnd(dep)), "Lãi kỳ này (đ)": float(cls.rnd(interest)),
+                "Tổng lãi (đ)": float(cls.rnd(tot_int)), "Tổng nhận (đ)": float(cls.rnd(nom)),
+                "Giá trị thực (đ)": float(cls.rnd(real))
             })
 
-        final_nominal = cls.round_vnd(
-            current_balance if compounding_type == "Lãi nhập gốc hàng tháng (Lãi kép)"
-            else total_deposited + total_interest
-        )
-        final_interest = cls.round_vnd(total_interest)
-        maturity_date = cls.add_months(start_date, months)
-        total_days = (maturity_date - start_date).days
-
-        non_term_rate = Decimal("0.001")
-        early_withdrawal_interest = cls.round_vnd(
-            principal * non_term_rate * Decimal(total_days) / Decimal("365")
-        )
-
+        end_d = cls.add_months(start, months)
+        days = (end_d - start).days
+        final_nom = cls.rnd(bal if mode_pay == "Lãi nhập gốc hàng tháng (Lãi kép)" else dep + tot_int)
+        early_int = cls.rnd(principal * Decimal("0.001") * Decimal(days) / Decimal("365"))
         return {
-            "total_deposited": cls.round_vnd(total_deposited),
-            "total_interest": final_interest,
-            "final_amount": final_nominal,
-            "real_value": cls.round_vnd(Decimal(str(schedule[-1]["Giá trị thực (Trừ lạm phát)"]))),
-            "maturity_date": maturity_date,
-            "total_days": total_days,
-            "effective_rate": annual_rate + bonus_rate,
-            "early_interest": early_withdrawal_interest,
-            "schedule_df": pd.DataFrame(schedule)
+            "dep": cls.rnd(dep), "int": cls.rnd(tot_int), "final": final_nom,
+            "real": cls.rnd(Decimal(str(rows[-1]["Giá trị thực (đ)"]))),
+            "end_d": end_d, "days": days, "eff": rate + bonus, "early": early_int, "df": pd.DataFrame(rows)
         }
 
     @classmethod
-    def calculate_reverse_goal(
-        cls,
-        target_amount: Decimal,
-        annual_rate: Decimal,
-        bonus_rate: Decimal,
-        months: int,
-        compounding_type: str
-    ) -> Decimal:
-        effective_rate = (annual_rate + bonus_rate) / Decimal("100")
-        monthly_rate = effective_rate / Decimal("12")
+    def reverse(cls, target: Decimal, rate: Decimal, bonus: Decimal, months: int, mode_pay: str) -> Decimal:
+        m_rate = ((rate + bonus) / Decimal("100")) / Decimal("12")
+        factor = (Decimal("1") + m_rate) ** months if mode_pay == "Lãi nhập gốc hàng tháng (Lãi kép)" else Decimal("1") + (m_rate * Decimal(months))
+        return cls.rnd(target / factor)
 
-        if compounding_type == "Lãi nhập gốc hàng tháng (Lãi kép)":
-            factor = (Decimal("1") + monthly_rate) ** months
-        else:
-            factor = Decimal("1") + (monthly_rate * Decimal(months))
+RATES = {1: 3.5, 3: 3.8, 6: 5.0, 9: 5.2, 12: 5.8, 18: 6.0, 24: 6.1, 36: 6.1}
+TIERS = {"Phổ thông (+0.0%)": 0.0, "Gửi Online (+0.3%)": 0.3, "Khách VIP (+0.5%)": 0.5, "Hưu trí (+0.4%)": 0.4}
 
-        required_principal = target_amount / factor
-        return cls.round_vnd(required_principal)
-
-
-# ==========================================
-# 3. DỮ LIỆU THAM CHIẾU LÃI SUẤT NGÂN HÀNG
-# ==========================================
-BANK_RATES = {
-    1: 3.5,
-    3: 3.8,
-    6: 5.0,
-    9: 5.2,
-    12: 5.8,
-    18: 6.0,
-    24: 6.1,
-    36: 6.1
-}
-
-CUSTOMER_TIERS = {
-    "Khách hàng Phổ thông (+0.0%)": 0.0,
-    "Gửi Online qua App (+0.3%)": 0.3,
-    "Khách hàng Ưu tiên / VIP (+0.5%)": 0.5,
-    "Khách hàng Cao tuổi / Hưu trí (+0.4%)": 0.4
-}
-
-
-# ==========================================
-# 4. GIAO DIỆN NGƯỜI DÙNG (STREAMLIT UI)
-# ==========================================
 def main():
-    st.markdown('<div class="main-header">🏦 SmartBank - Hệ Thống Hoạch Định & Tính Tiền Gửi</div>', unsafe_allow_html=True)
-    st.markdown('<div class="sub-header">Công cụ hỗ trợ Giao dịch viên tư vấn & Khách hàng tối ưu hóa dòng tiền nhàn rỗi</div>', unsafe_allow_html=True)
+    st.title("🏦 SmartBank - Hệ Thống Hoạch Định & Tính Tiền Gửi")
+    st.caption("Công cụ hỗ trợ Giao dịch viên tư vấn & Khách hàng tối ưu hóa dòng tiền")
 
     with st.sidebar:
         st.header("⚙️ Thiết Lập Khoản Gửi")
-
-        mode = st.radio(
-            "Chọn chế độ tính toán:",
-            ["💰 Tính lãi tiền gửi (Tính xuôi)", "🎯 Hoạch định mục tiêu (Tính ngược)"]
-        )
-
-        st.divider()
-
-        term_mode = st.selectbox("Chọn kỳ hạn gửi:", ["Kỳ hạn tiêu chuẩn", "Tùy chỉnh số tháng"])
-        if term_mode == "Kỳ hạn tiêu chuẩn":
-            months = st.selectbox(
-                "Kỳ hạn (Tháng):",
-                options=list(BANK_RATES.keys()),
-                index=4,
-                format_func=lambda x: f"{x} tháng (Lãi niêm yết: {BANK_RATES[x]}%/năm)"
-            )
-            default_rate = BANK_RATES[months]
+        calc_mode = st.radio("Chế độ:", ["💰 Tính lãi tiền gửi (Tính xuôi)", "🎯 Hoạch định mục tiêu (Tính ngược)"])
+        term_type = st.selectbox("Loại kỳ hạn:", ["Kỳ hạn tiêu chuẩn", "Tùy chỉnh số tháng"])
+        if term_type == "Kỳ hạn tiêu chuẩn":
+            months = st.selectbox("Kỳ hạn (Tháng):", list(RATES.keys()), index=4, format_func=lambda x: f"{x} tháng ({RATES[x]}%/năm)")
+            def_rate = RATES[months]
         else:
-            months = st.number_input("Nhập số tháng gửi:", min_value=1, max_value=120, value=12, step=1)
-            default_rate = 5.5
+            months = st.number_input("Số tháng gửi:", 1, 120, 12)
+            def_rate = 5.5
 
-        if mode == "💰 Tính lãi tiền gửi (Tính xuôi)":
-            principal_input = st.number_input(
-                "Số tiền gửi ban đầu (VNĐ):",
-                min_value=1_000_000,
-                max_value=100_000_000_000,
-                value=100_000_000,
-                step=5_000_000,
-                format="%d"
-            )
-            st.caption(f"Bằng số: **{principal_input:,.0f} VNĐ**")
-
-            monthly_add_input = st.number_input(
-                "Gửi góp thêm mỗi tháng (VNĐ):",
-                min_value=0,
-                max_value=10_000_000_000,
-                value=0,
-                step=1_000_000
-            )
+        if calc_mode == "💰 Tính lãi tiền gửi (Tính xuôi)":
+            p_in = st.number_input("Tiền gửi ban đầu (VNĐ):", 1_000_000, 100_000_000_000, 100_000_000, 5_000_000)
+            add_in = st.number_input("Gửi góp mỗi tháng (VNĐ):", 0, 10_000_000_000, 0, 1_000_000)
         else:
-            target_input = st.number_input(
-                "Số tiền mục tiêu muốn có (VNĐ):",
-                min_value=5_000_000,
-                max_value=500_000_000_000,
-                value=500_000_000,
-                step=10_000_000,
-                format="%d"
-            )
-            st.caption(f"Mục tiêu: **{target_input:,.0f} VNĐ**")
-            monthly_add_input = 0
+            t_in = st.number_input("Số tiền mục tiêu (VNĐ):", 5_000_000, 500_000_000_000, 500_000_000, 10_000_000)
+            add_in = 0
 
-        st.subheader("📈 Lãi Suất & Hình Thức")
-        annual_rate = st.number_input(
-            "Lãi suất niêm yết (%/năm):",
-            min_value=0.1,
-            max_value=25.0,
-            value=float(default_rate),
-            step=0.1
-        )
+        rate_in = st.number_input("Lãi suất niêm yết (%/năm):", 0.1, 25.0, float(def_rate), 0.1)
+        tier = st.selectbox("Ưu đãi cộng thêm:", list(TIERS.keys()))
+        bonus_in = TIERS[tier]
+        pay_mode = st.selectbox("Phương thức trả lãi:", ["Lãi nhập gốc hàng tháng (Lãi kép)", "Lĩnh lãi cuối kỳ (Lãi đơn)", "Lĩnh lãi hàng tháng về tài khoản"])
 
-        tier = st.selectbox("Chính sách ưu đãi cộng thêm:", options=list(CUSTOMER_TIERS.keys()))
-        bonus_rate = CUSTOMER_TIERS[tier]
+        with st.expander("🛠️ Tùy chọn nâng cao"):
+            start_d = st.date_input("Ngày bắt đầu gửi:", date.today())
+            inf_in = st.slider("Dự báo lạm phát (%/năm):", 0.0, 15.0, 3.5, 0.5)
+            cus_name = st.text_input("Tên khách hàng:", "Quý khách hàng")
 
-        compounding_type = st.selectbox(
-            "Phương thức trả lãi:",
-            [
-                "Lãi nhập gốc hàng tháng (Lãi kép)",
-                "Lĩnh lãi cuối kỳ (Lãi đơn)",
-                "Lĩnh lãi hàng tháng về tài khoản"
-            ]
-        )
-
-        with st.expander("🛠️ Tùy chọn nâng cao (Ngày gửi & Lạm phát)"):
-            start_date = st.date_input("Ngày bắt đầu gửi:", value=date.today())
-            inflation_rate = st.slider(
-                "Dự báo lạm phát/trượt giá (%/năm):",
-                min_value=0.0,
-                max_value=15.0,
-                value=3.5,
-                step=0.5
-            )
-            customer_name = st.text_input("Tên khách hàng (In phiếu tư vấn):", value="Quý khách hàng")
-
-    # --- XỬ LÝ TÍNH TOÁN ---
-    if mode == "🎯 Hoạch định mục tiêu (Tính ngược)":
-        calculated_principal = SavingsEngine.calculate_reverse_goal(
-            target_amount=Decimal(str(target_input)),
-            annual_rate=Decimal(str(annual_rate)),
-            bonus_rate=Decimal(str(bonus_rate)),
-            months=int(months),
-            compounding_type=compounding_type
-        )
-        msg = (
-            f"💡 **Kết quả hoạch định:** Để có được **{target_input:,.0f} VNĐ** sau **{months} tháng** "
-            f"(với tổng lãi suất **{annual_rate + bonus_rate:.2f}%/năm**), bạn cần gửi ban đầu số tiền là: "
-            f"**{calculated_principal:,.0f} VNĐ**."
-        )
-        st.info(msg)
-        principal_to_run = calculated_principal
+    if calc_mode == "🎯 Hoạch định mục tiêu (Tính ngược)":
+        p_run = SavingsEngine.reverse(Decimal(str(t_in)), Decimal(str(rate_in)), Decimal(str(bonus_in)), int(months), pay_mode)
+        st.info(f"💡 Để có **{t_in:,.0f} VNĐ** sau **{months} tháng** (lãi **{rate_in + bonus_in:.2f}%/năm**), bạn cần gửi ban đầu: **{p_run:,.0f} VNĐ**.")
     else:
+        p_run = Decimal(str(p_in))
+
+    res = SavingsEngine.run(p_run, Decimal(str(rate_in)), Decimal(str(bonus_in)), int(months), pay_mode, Decimal(str(add_in)), Decimal(str(inf_in)), start_d)
+
+    st.subheader("📊 Tổng Quan Khoản Tiết Kiệm")
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Tổng Tiền Gốc", f"{res['dep']:,.0f} đ", f"Gốc đầu: {p_run:,.0f} đ" if add_in > 0 else "Gửi 1 lần")
+    c2.metric("Tổng Tiền Lãi", f"+{res['int']:,.0f} đ", f"Lãi thực: {res['eff']:.2f}%/năm")
+    c3.metric("Tổng Nhận Đáo Hạn", f"{res['final']:,.0f} đ", f"{months} tháng ({res['days']} ngày)")
+    c4.metric("Sức Mua Thực Tế", f"{res['real']:,.0f} đ", f"-{res['final'] - res['real']:,.0f} đ lạm phát", delta_color="inverse")
+
+    tab1, tab2, tab3 = st.tabs(["📈 Biểu Đồ Tăng Trưởng", "📅 Bảng Kê Từng Kỳ", "🧾 Phiếu Tư Vấn"])
+    df = res["df"]
+
+    with tab1:
+        st.area_chart(df.set_index("Kỳ")[["Gốc tích lũy (đ)", "Tổng nhận (đ)", "Giá trị thực (đ)"]])
+
+    with tab2:
+        fmt_df = df.copy()
+        for col in ["Gốc tích lũy (đ)", "Lãi kỳ này (đ)", "Tổng lãi (đ)", "Tổng nhận (đ)", "Giá trị thực (đ)"]:
+            fmt_df[col] = fmt_df[col].apply(lambda x: f"{x:,.0f}")
+        st.dataframe(fmt_df, hide_index=True)
+        st.download_button("📥 Tải Bảng Kê (CSV)", df.to_csv(index=False).encode("utf-8-sig"), "Bang_Ke_Tiet_Kiem.csv", "text/csv")
+
+    with tab3:
+        col_l, col_r = st.columns(2)
+        col_l.markdown(f"**Khách hàng:** {cus_name}\n\n**Ngày gửi:** {start_d.strftime('%d/%m/%Y')}\n\n**Ngày đáo hạn:** **{res['end_d'].strftime('%d/%m/%Y')}** ({res['days']} ngày)\n\n**Hình thức:** {pay_mode}")
+        col_r.markdown(f"**Lãi cơ bản:** {rate_in:.2f}%/năm\n\n**Ưu đãi:** +{bonus_in:.2f}%/năm ({tier})\n\n**Tổng lãi suất:** **{res['eff']:.2f}%/năm**\n\n**Lãi TB/tháng:** ~{(res['int']/int(months)):,.0f} đ")
+        st.warning(f"⚠️ **Lưu ý:** Rút trước ngày **{res['end_d'].strftime('%d/%m/%Y')}** sẽ hưởng lãi không kỳ hạn (~0.1%/năm), tiền lãi chỉ khoảng **{res['early']:,.0f} VNĐ**. Nên chia nhỏ thành 2-3 sổ nếu cần rút vốn linh hoạt.")
+
+if __name__ == "__main__":
+    main()
+
         principal_to_run = Decimal(str(principal_input))
 
     result = SavingsEngine.calculate_forward(
