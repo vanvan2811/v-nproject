@@ -1,14 +1,33 @@
 import streamlit as st
 import pandas as pd
 import calendar
+import json
+import urllib.request
+import urllib.error
 from decimal import Decimal, ROUND_HALF_UP
 from datetime import date
-from google import genai
 
 st.set_page_config(page_title="SmartBank - Tính Tiền Gửi & AI", page_icon="🏦", layout="wide")
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 
 st.markdown("<style>.stMetric{background-color:#f8fafc;padding:15px;border-radius:10px;border-left:5px solid #1e3a8a;box-shadow:0 2px 4px rgba(0,0,0,0.05);}</style>", unsafe_allow_html=True)
+
+def ask_gemini(api_key: str, model: str, prompt: str) -> str:
+    url = f"https://googleapis.com{model}:generateContent?key={api_key}"
+    payload = {"contents": [{"parts": [{"text": prompt}]}]}
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST"
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            return data["candidates"][0]["content"]["parts"][0]["text"]
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8")
+        raise RuntimeError(f"HTTP {e.code}: {err_body}")
 
 class SavingsEngine:
     @staticmethod
@@ -162,12 +181,3 @@ def main():
                 context = f"Chuyên viên ngân hàng SmartBank. Khách {cus_name} gửi gốc {res['dep']:,.0f} đ, {months} tháng, lãi {res['eff']:.2f}%/năm, {pay_mode}, tổng lãi {res['int']:,.0f} đ, đáo hạn {res['end_d'].strftime('%d/%m/%Y')}, lãi rút sớm {res['early']:,.0f} đ. Trả lời ngắn gọn."
                 with st.chat_message("assistant"):
                     try:
-                        client = genai.Client(api_key=api_key)
-                        response = client.models.generate_content(model=GEMINI_MODEL, contents=f"{context}\n\nHỏi: {prompt}")
-                        st.markdown(response.text)
-                        st.session_state.messages.append({"role": "assistant", "content": response.text})
-                    except Exception as e:
-                        st.error(f"Lỗi API: {e}")
-
-if __name__ == "__main__":
-    main()
