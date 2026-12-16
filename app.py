@@ -23,25 +23,55 @@ st.markdown("""
     </style>
 """, unsafe_allow_html=True)
 
-def call_gemini_ai(api_key: str, model: str, context: str, prompt: str):
-    url = f"https://googleapis.com{model}:generateContent?key={api_key}"
-    payload = {"contents": [{"parts": [{"text": f"{context}\n\nCâu hỏi khách hàng: {prompt}"}]}]}
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST"
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-            reply = data["candidates"][0]["content"]["parts"][0]["text"]
-            st.markdown(reply)
-            st.session_state.messages.append({"role": "assistant", "content": reply})
-    except urllib.error.HTTPError as e:
-        st.error(f"Lỗi API ({e.code}): Vui lòng kiểm tra lại API Key hoặc tên model.")
-    except Exception as e:
-        st.error(f"Lỗi kết nối: {e}")
+def render_chatbot(is_unlocked: bool, api_key: str, cus_name: str, res: dict, months: int, pay_mode: str):
+    col_title, col_clear = st.columns([4, 1])
+    col_title.subheader("💬 Chuyên Viên Tư Vấn Tài Chính AI")
+    if col_clear.button("🗑️ Xóa lịch sử"):
+        st.session_state.messages = []
+        st.rerun()
+
+    if not is_unlocked:
+        st.info("🔒 Vui lòng nhập mật khẩu **`28282828`** ở thanh bên trái để mở khóa Trợ lý AI.")
+        return
+    if not api_key:
+        st.warning("👈 Vui lòng dán **Gemini API Key** ở thanh bên trái (hoặc lưu trong Secrets) để bắt đầu.")
+        return
+
+    if "messages" not in st.session_state or not st.session_state.messages:
+        st.session_state.messages = [{
+            "role": "assistant",
+            "content": f"Xin chào **{cus_name}**! Tôi đã nắm được thông tin khoản gửi **{res['dep']:,.0f} VNĐ** kỳ hạn **{months} tháng** của bạn. Bạn cần tôi tư vấn thêm gì không?"
+        }]
+
+    for msg in st.session_state.messages:
+        with st.chat_message(msg["role"]):
+            st.markdown(msg["content"])
+
+    if prompt := st.chat_input("Nhập câu hỏi của bạn (VD: Tôi nên chia sổ thế nào?)..."):
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        with st.chat_message("user"):
+            st.markdown(prompt)
+
+        ctx = (
+            f"Bạn là chuyên viên ngân hàng SmartBank. Khách {cus_name} gửi gốc {res['dep']:,.0f} đ, "
+            f"kỳ hạn {months} tháng, lãi {res['eff']:.2f}%/năm, hình thức {pay_mode}, "
+            f"tổng lãi {res['int']:,.0f} đ, đáo hạn {res['end_d'].strftime('%d/%m/%Y')}, "
+            f"lãi rút trước hạn {res['early']:,.0f} đ. Hãy tư vấn ngắn gọn, dễ hiểu."
+        )
+        url = f"https://googleapis.com{GEMINI_MODEL}:generateContent?key={api_key}"
+        payload = {"contents": [{"parts": [{"text": f"{ctx}\n\nKhách hỏi: {prompt}"}]}]}
+        req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers={"Content-Type": "application/json"}, method="POST")
+
+        with st.chat_message("assistant"):
+            try:
+                with urllib.request.urlopen(req, timeout=30) as resp:
+                    reply = json.loads(resp.read().decode("utf-8"))["candidates"][0]["content"]["parts"][0]["text"]
+                    st.markdown(reply)
+                    st.session_state.messages.append({"role": "assistant", "content": reply})
+            except urllib.error.HTTPError as e:
+                st.error(f"Lỗi API ({e.code}): Vui lòng kiểm tra lại API Key hoặc tên model.")
+            except Exception as e:
+                st.error(f"Lỗi kết nối: {e}")
 
 class SavingsEngine:
     @staticmethod
@@ -112,7 +142,7 @@ with st.sidebar:
     secret_key = st.secrets.get("GEMINI_API_KEY", "") if hasattr(st, "secrets") else ""
     api_key = secret_key
     if is_unlocked and not secret_key:
-        api_key = st.text_input("Dán Gemini API Key:", type="password", help="Lấy tại https://google.com")
+        api_key = st.text_input("Dán Gemini API Key:", type="password", help="Lấy mã miễn phí tại Google AI Studio")
 
     st.divider()
     st.header("⚙️ Thiết Lập Khoản Gửi")
@@ -166,27 +196,3 @@ with tab2:
     for col in ["Gốc tích lũy (đ)", "Lãi kỳ này (đ)", "Tổng lãi (đ)", "Tổng nhận (đ)", "Giá trị thực (đ)"]:
         fmt_df[col] = fmt_df[col].apply(lambda x: f"{x:,.0f}")
     st.dataframe(fmt_df, hide_index=True)
-    st.download_button("📥 Tải Bảng Kê (CSV)", df.to_csv(index=False).encode("utf-8-sig"), "Bang_Ke_Tiet_Kiem.csv", "text/csv")
-
-with tab3:
-    col_l, col_r = st.columns(2)
-    col_l.markdown(f"**Khách hàng:** {cus_name}\n\n**Ngày gửi:** {start_d.strftime('%d/%m/%Y')}\n\n**Ngày đáo hạn:** **{res['end_d'].strftime('%d/%m/%Y')}** ({res['days']} ngày)\n\n**Hình thức:** {pay_mode}")
-    col_r.markdown(f"**Lãi cơ bản:** {rate_in:.2f}%/năm\n\n**Ưu đãi:** +{bonus_in:.2f}%/năm ({tier})\n\n**Tổng lãi suất:** **{res['eff']:.2f}%/năm**\n\n**Lãi TB/tháng:** ~{(res['int']/int(months)):,.0f} đ")
-    st.warning(f"⚠️ **Lưu ý:** Rút trước ngày **{res['end_d'].strftime('%d/%m/%Y')}** sẽ hưởng lãi không kỳ hạn (~0.1%/năm), tiền lãi chỉ khoảng **{res['early']:,.0f} VNĐ**. Nên chia nhỏ thành 2-3 sổ nếu cần rút vốn linh hoạt.")
-
-with tab4:
-    col_title, col_clear = st.columns([4, 1])
-    col_title.subheader("💬 Chuyên Viên Tư Vấn Tài Chính AI")
-    if col_clear.button("🗑️ Xóa lịch sử"):
-        st.session_state.messages = []
-        st.rerun()
-
-    if not is_unlocked:
-        st.info("🔒 Vui lòng nhập mật khẩu **`28282828`** ở thanh bên trái để mở khóa Trợ lý AI.")
-    elif not api_key:
-        st.warning("👈 Vui lòng dán **Gemini API Key** ở thanh bên trái (hoặc cấu hình trong Secrets) để bắt đầu.")
-    else:
-        if "messages" not in st.session_state or not st.session_state.messages:
-            st.session_state.messages = [{"role": "assistant", "content": f"Xin chào **{cus_name}**! Tôi đã nắm được thông tin khoản gửi **{res['dep']:,.0f} VNĐ** kỳ hạn **{months} tháng** của bạn. Bạn cần tôi tư vấn thêm gì không?"}]
-        for msg in st.session_state.messages:
-            with st.chat_message(msg["role"]):
