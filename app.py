@@ -1,181 +1,278 @@
-from dataclasses import dataclass, field
+import streamlit as st
+import pandas as pd
+import calendar
 from decimal import Decimal, ROUND_HALF_UP
-from datetime import datetime
-from typing import Dict, List, Optional
-import uuid
+from datetime import datetime, date
+
+# ==========================================
+# 1. CẤU HÌNH TRANG & GIAO DIỆN (UI/UX)
+# ==========================================
+st.set_page_config(
+    page_title="SmartBank - Tính Tiền Gửi Tiết Kiệm",
+    page_icon="🏦",
+    layout="wide",
+    initial_sidebar_state="expanded"
+)
+
+st.markdown("""
+    <style>
+    .main-header {
+        font-size: 2rem;
+        font-weight: 700;
+        color: #1E3A8A;
+        margin-bottom: 0.2rem;
+    }
+    .sub-header {
+        font-size: 1rem;
+        color: #64748B;
+        margin-bottom: 1.5rem;
+    }
+    </style>
+""", unsafe_allow_html=True)
 
 
-@dataclass(frozen=True)
-class MenuItem:
-    """Đại diện cho một món ăn trong thực đơn (Bất biến - Immutable)."""
-    id: str
-    name: str
-    price: Decimal
-    category: str = "Món chính"
+# ==========================================
+# 2. TẦNG NGHIỆP VỤ TÀI CHÍNH (CORE LOGIC)
+# ==========================================
+class SavingsEngine:
+    """Xử lý tính toán tài chính chuẩn ngân hàng, không phụ thuộc thư viện ngoài."""
 
-    def __post_init__(self):
-        if self.price < Decimal("0"):
-            raise ValueError(f"Giá món '{self.name}' không thể âm.")
+    @staticmethod
+    def add_months(source_date: date, months: int) -> date:
+        """Cộng thêm số tháng chính xác vào ngày bắt đầu (thay thế dateutil)."""
+        month = source_date.month - 1 + months
+        year = source_date.year + month // 12
+        month = month % 12 + 1
+        day = min(source_date.day, calendar.monthrange(year, month)[1])
+        return date(year, month, day)
 
-
-@dataclass
-class OrderItem:
-    """Đại diện cho một dòng món ăn khách đã gọi."""
-    item: MenuItem
-    quantity: int
-
-    def __post_init__(self):
-        if self.quantity <= 0:
-            raise ValueError("Số lượng món phải lớn hơn 0.")
-
-    @property
-    def subtotal(self) -> Decimal:
-        return self.item.price * Decimal(self.quantity)
-
-
-class Menu:
-    """Quản lý danh sách thực đơn của nhà hàng."""
-    def __init__(self):
-        self._items: Dict[str, MenuItem] = {}
-
-    def add_item(self, item: MenuItem) -> None:
-        if item.id in self._items:
-            raise KeyError(f"Mã món '{item.id}' đã tồn tại.")
-        self._items[item.id] = item
-
-    def get_item(self, item_id: str) -> MenuItem:
-        if item_id not in self._items:
-            raise KeyError(f"Không tìm thấy món có mã '{item_id}'.")
-        return self._items[item_id]
-
-    def display_menu(self) -> None:
-        print("\n" + "=" * 45)
-        print(f"{'THỰC ĐƠN NHÀ HÀNG':^45}")
-        print("=" * 45)
-        for item in self._items.values():
-            print(f"[{item.id:<5}] {item.name:<25} {item.price:>10,.0f} đ")
-        print("=" * 45 + "\n")
-
-
-class Order:
-    """Xử lý nghiệp vụ giỏ hàng, tính thuế, chiết khấu và xuất hóa đơn."""
-    VAT_RATE = Decimal("0.08")  # Thuế VAT 8%
-
-    def __init__(self, table_number: str):
-        self.order_id: str = str(uuid.uuid4())[:8].upper()
-        self.table_number: str = table_number
-        self.created_at: datetime = datetime.now()
-        self._items: Dict[str, OrderItem] = {}
-        self.discount_percent: Decimal = Decimal("0")
-
-    def add_item(self, menu_item: MenuItem, quantity: int = 1) -> None:
-        if quantity <= 0:
-            raise ValueError("Số lượng thêm vào phải lớn hơn 0.")
-        
-        if menu_item.id in self._items:
-            self._items[menu_item.id].quantity += quantity
-        else:
-            self._items[menu_item.id] = OrderItem(item=menu_item, quantity=quantity)
-
-    def remove_item(self, item_id: str, quantity: Optional[int] = None) -> None:
-        """Xóa bớt số lượng hoặc xóa hẳn món khỏi đơn."""
-        if item_id not in self._items:
-            raise KeyError(f"Món '{item_id}' chưa có trong đơn hàng.")
-
-        if quantity is None or self._items[item_id].quantity <= quantity:
-            del self._items[item_id]
-        else:
-            self._items[item_id].quantity -= quantity
-
-    def apply_discount(self, percent: float) -> None:
-        if not (0 <= percent <= 100):
-            raise ValueError("Phần trăm giảm giá phải từ 0 đến 100.")
-        self.discount_percent = Decimal(str(percent))
-
-    @property
-    def subtotal(self) -> Decimal:
-        """Tổng tiền hàng trước thuế và giảm giá."""
-        return sum((oi.subtotal for oi in self._items.values()), Decimal("0"))
-
-    @property
-    def discount_amount(self) -> Decimal:
-        amount = self.subtotal * (self.discount_percent / Decimal("100"))
+    @staticmethod
+    def round_vnd(amount: Decimal) -> Decimal:
         return amount.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
 
-    @property
-    def taxable_amount(self) -> Decimal:
-        return self.subtotal - self.discount_amount
+    @classmethod
+    def calculate_forward(
+        cls,
+        principal: Decimal,
+        annual_rate: Decimal,
+        bonus_rate: Decimal,
+        months: int,
+        compounding_type: str,
+        monthly_addition: Decimal = Decimal("0"),
+        inflation_rate: Decimal = Decimal("0"),
+        start_date: date = date.today()
+    ) -> dict:
+        """Tính xuôi: Từ số tiền gốc -> Tổng tiền nhận được khi đáo hạn."""
+        effective_rate = (annual_rate + bonus_rate) / Decimal("100")
+        monthly_rate = effective_rate / Decimal("12")
+        inf_monthly = (inflation_rate / Decimal("100")) / Decimal("12")
 
-    @property
-    def vat_amount(self) -> Decimal:
-        amount = self.taxable_amount * self.VAT_RATE
-        return amount.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+        schedule = []
+        current_balance = principal
+        total_deposited = principal
+        total_interest = Decimal("0")
 
-    @property
-    def grand_total(self) -> Decimal:
-        """Tổng tiền khách phải thanh toán cuối cùng."""
-        return self.taxable_amount + self.vat_amount
+        for m in range(1, months + 1):
+            current_date = cls.add_months(start_date, m)
 
-    def print_receipt(self) -> None:
-        if not self._items:
-            print("Đơn hàng trống. Không thể xuất hóa đơn.")
-            return
+            # Tiền nộp thêm từ tháng thứ 2 (nếu gửi tích lũy hàng tháng)
+            deposit_this_month = monthly_addition if m > 1 else Decimal("0")
+            current_balance += deposit_this_month
+            total_deposited += deposit_this_month
 
-        width = 52
-        print("\n" + "=" * width)
-        print(f"{'HÓA ĐƠN THANH TOÁN':^{width}}")
-        print(f"Mã HĐ: #{self.order_id:<15} Bàn: {self.table_number}")
-        print(f"Thời gian: {self.created_at.strftime('%d/%m/%Y %H:%M:%S')}")
-        print("-" * width)
-        print(f"{'Tên món':<22} {'SL':>4} {'Đơn giá':>11} {'Thành tiền':>12}")
-        print("-" * width)
+            if compounding_type == "Lãi nhập gốc hàng tháng (Lãi kép)":
+                interest_this_month = current_balance * monthly_rate
+                current_balance += interest_this_month
+                nominal_total = current_balance
+            else:
+                interest_this_month = current_balance * monthly_rate
+                nominal_total = total_deposited + total_interest + interest_this_month
 
-        for oi in self._items.values():
-            print(
-                f"{oi.item.name:<22} "
-                f"{oi.quantity:>4} "
-                f"{oi.item.price:>11,.0f} "
-                f"{oi.subtotal:>12,.0f}"
+            total_interest += interest_this_month
+
+            # Tính sức mua thực tế sau lạm phát
+            real_value = nominal_total / ((Decimal("1") + inf_monthly) ** m)
+
+            schedule.append({
+                "Kỳ (Tháng)": m,
+                "Ngày dự kiến": current_date.strftime("%d/%m/%Y"),
+                "Tiền gốc tích lũy (đ)": float(cls.round_vnd(total_deposited)),
+                "Tiền lãi kỳ này (đ)": float(cls.round_vnd(interest_this_month)),
+                "Tổng lãi cộng dồn (đ)": float(cls.round_vnd(total_interest)),
+                "Tổng giá trị nhận (đ)": float(cls.round_vnd(nominal_total)),
+                "Giá trị thực (Trừ lạm phát)": float(cls.round_vnd(real_value))
+            })
+
+        final_nominal = cls.round_vnd(
+            current_balance if compounding_type == "Lãi nhập gốc hàng tháng (Lãi kép)"
+            else total_deposited + total_interest
+        )
+        final_interest = cls.round_vnd(total_interest)
+        maturity_date = cls.add_months(start_date, months)
+        total_days = (maturity_date - start_date).days
+
+        # Lãi rút trước hạn (lãi không kỳ hạn ~0.1%/năm)
+        non_term_rate = Decimal("0.001")
+        early_withdrawal_interest = cls.round_vnd(
+            principal * non_term_rate * Decimal(total_days) / Decimal("365")
+        )
+
+        return {
+            "total_deposited": cls.round_vnd(total_deposited),
+            "total_interest": final_interest,
+            "final_amount": final_nominal,
+            "real_value": cls.round_vnd(Decimal(str(schedule[-1]["Giá trị thực (Trừ lạm phát)"]))),
+            "maturity_date": maturity_date,
+            "total_days": total_days,
+            "effective_rate": annual_rate + bonus_rate,
+            "early_interest": early_withdrawal_interest,
+            "schedule_df": pd.DataFrame(schedule)
+        }
+
+    @classmethod
+    def calculate_reverse_goal(
+        cls,
+        target_amount: Decimal,
+        annual_rate: Decimal,
+        bonus_rate: Decimal,
+        months: int,
+        compounding_type: str
+    ) -> Decimal:
+        """Tính ngược: Muốn đạt mục tiêu X đồng thì hiện tại cần gửi bao nhiêu gốc?"""
+        effective_rate = (annual_rate + bonus_rate) / Decimal("100")
+        monthly_rate = effective_rate / Decimal("12")
+
+        if compounding_type == "Lãi nhập gốc hàng tháng (Lãi kép)":
+            factor = (Decimal("1") + monthly_rate) ** months
+        else:
+            factor = Decimal("1") + (monthly_rate * Decimal(months))
+
+        required_principal = target_amount / factor
+        return cls.round_vnd(required_principal)
+
+
+# ==========================================
+# 3. DỮ LIỆU THAM CHIẾU LÃI SUẤT NGÂN HÀNG
+# ==========================================
+BANK_RATES = {
+    1: 3.5,
+    3: 3.8,
+    6: 5.0,
+    9: 5.2,
+    12: 5.8,
+    18: 6.0,
+    24: 6.1,
+    36: 6.1
+}
+
+CUSTOMER_TIERS = {
+    "Khách hàng Phổ thông (+0.0%)": 0.0,
+    "Gửi Online qua App (+0.3%)": 0.3,
+    "Khách hàng Ưu tiên / VIP (+0.5%)": 0.5,
+    "Khách hàng Cao tuổi / Hưu trí (+0.4%)": 0.4
+}
+
+
+# ==========================================
+# 4. GIAO DIỆN NGƯỜI DÙNG (STREAMLIT UI)
+# ==========================================
+def main():
+    st.markdown('<div class="main-header">🏦 SmartBank - Hệ Thống Hoạch Định & Tính Tiền Gửi</div>', unsafe_allow_html=True)
+    st.markdown('<div class="sub-header">Công cụ hỗ trợ Giao dịch viên tư vấn & Khách hàng tối ưu hóa dòng tiền nhàn rỗi</div>', unsafe_allow_html=True)
+
+    # --- SIDEBAR: BẢNG ĐIỀU KHIỂN THÔNG SỐ ---
+    with st.sidebar:
+        st.header("⚙️ Thiết Lập Khoản Gửi")
+
+        mode = st.radio(
+            "Chọn chế độ tính toán:",
+            ["💰 Tính lãi tiền gửi (Tính xuôi)", "🎯 Hoạch định mục tiêu (Tính ngược)"]
+        )
+
+        st.divider()
+
+        term_mode = st.selectbox("Chọn kỳ hạn gửi:", ["Kỳ hạn tiêu chuẩn", "Tùy chỉnh số tháng"])
+        if term_mode == "Kỳ hạn tiêu chuẩn":
+            months = st.selectbox(
+                "Kỳ hạn (Tháng):",
+                options=list(BANK_RATES.keys()),
+                index=4,
+                format_func=lambda x: f"{x} tháng (Lãi niêm yết: {BANK_RATES[x]}%/năm)"
             )
+            default_rate = BANK_RATES[months]
+        else:
+            months = st.number_input("Nhập số tháng gửi:", min_value=1, max_value=120, value=12, step=1)
+            default_rate = 5.5
 
-        print("-" * width)
-        print(f"{'Tạm tính:':<38} {self.subtotal:>11,.0f} đ")
-        if self.discount_percent > 0:
-            print(f"{f'Giảm giá ({self.discount_percent}%):':<38} -{self.discount_amount:>10,.0f} đ")
-        print(f"{f'Thuế VAT ({int(self.VAT_RATE * 100)}%):':<38} {self.vat_amount:>11,.0f} đ")
-        print("=" * width)
-        print(f"{'TỔNG THANH TOÁN:':<38} {self.grand_total:>11,.0f} đ")
-        print("=" * width + "\n")
+        if mode == "💰 Tính lãi tiền gửi (Tính xuôi)":
+            principal_input = st.number_input(
+                "Số tiền gửi ban đầu (VNĐ):",
+                min_value=1_000_000,
+                max_value=100_000_000_000,
+                value=100_000_000,
+                step=5_000_000,
+                format="%d"
+            )
+            st.caption(f"Bằng số: **{principal_input:,.0f} VNĐ**")
 
+            monthly_add_input = st.number_input(
+                "Gửi góp thêm mỗi tháng (VNĐ):",
+                min_value=0,
+                max_value=10_000_000_000,
+                value=0,
+                step=1_000_000
+            )
+        else:
+            target_input = st.number_input(
+                "Số tiền mục tiêu muốn có (VNĐ):",
+                min_value=5_000_000,
+                max_value=500_000_000_000,
+                value=500_000_000,
+                step=10_000_000,
+                format="%d"
+            )
+            st.caption(f"Mục tiêu: **{target_input:,.0f} VNĐ**")
+            monthly_add_input = 0
 
-# ==========================================
-# CHẠY THỬ NGHIỆM HỆ THỐNG (ENTRY POINT)
-# ==========================================
-if __name__ == "__main__":
-    # 1. Khởi tạo thực đơn chuẩn
-    restaurant_menu = Menu()
-    restaurant_menu.add_item(MenuItem("PHO01", "Phở Bò Đặc Biệt", Decimal("75000")))
-    restaurant_menu.add_item(MenuItem("BUN02", "Bún Chả Hà Nội", Decimal("65000")))
-    restaurant_menu.add_item(MenuItem("NEM03", "Nem Cua Bể (2 cái)", Decimal("45000"), "Khai vị"))
-    restaurant_menu.add_item(MenuItem("DRK01", "Trà Đá", Decimal("5000"), "Đồ uống"))
-    restaurant_menu.add_item(MenuItem("DRK02", "Nước Ép Cam", Decimal("35000"), "Đồ uống"))
+        st.subheader("📈 Lãi Suất & Hình Thức")
+        annual_rate = st.number_input(
+            "Lãi suất niêm yết (%/năm):",
+            min_value=0.1,
+            max_value=25.0,
+            value=float(default_rate),
+            step=0.1
+        )
 
-    # Hiển thị thực đơn
-    restaurant_menu.display_menu()
+        tier = st.selectbox("Chính sách ưu đãi cộng thêm:", options=list(CUSTOMER_TIERS.keys()))
+        bonus_rate = CUSTOMER_TIERS[tier]
 
-    # 2. Khách ở Bàn 05 bắt đầu gọi món
-    order_table_5 = Order(table_number="Bàn 05")
-    order_table_5.add_item(restaurant_menu.get_item("PHO01"), quantity=2)
-    order_table_5.add_item(restaurant_menu.get_item("NEM03"), quantity=1)
-    order_table_5.add_item(restaurant_menu.get_item("DRK02"), quantity=2)
+        compounding_type = st.selectbox(
+            "Phương thức trả lãi:",
+            [
+                "Lãi nhập gốc hàng tháng (Lãi kép)",
+                "Lĩnh lãi cuối kỳ (Lãi đơn)",
+                "Lĩnh lãi hàng tháng về tài khoản"
+            ]
+        )
 
-    # Khách đổi ý: gọi thêm 1 Phở, bớt 1 Nước Ép Cam
-    order_table_5.add_item(restaurant_menu.get_item("PHO01"), quantity=1)
-    order_table_5.remove_item("DRK02", quantity=1)
+        with st.expander("🛠️ Tùy chọn nâng cao (Ngày gửi & Lạm phát)"):
+            start_date = st.date_input("Ngày bắt đầu gửi:", value=date.today())
+            inflation_rate = st.slider(
+                "Dự báo lạm phát/trượt giá (%/năm):",
+                min_value=0.0,
+                max_value=15.0,
+                value=3.5,
+                step=0.5
+            )
+            customer_name = st.text_input("Tên khách hàng (In phiếu tư vấn):", value="Quý khách hàng")
 
-    # Áp dụng mã giảm giá 10% cho khách thân thiết
-    order_table_5.apply_discount(10)
-
-    # 3. Xuất hóa đơn tính tiền
-    order_table_5.print_receipt()
-
+    # --- XỬ LÝ TÍNH TOÁN ---
+    if mode == "🎯 Hoạch định mục tiêu (Tính ngược)":
+        calculated_principal = SavingsEngine.calculate_reverse_goal(
+            target_amount=Decimal(str(target_input)),
+            annual_rate=Decimal(str(annual_rate)),
+            bonus_rate=Decimal(str(bonus_rate)),
+            months=int(months),
+            compounding_type=compounding_type
+        )
+        st.info(
