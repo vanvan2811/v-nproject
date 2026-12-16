@@ -5,9 +5,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from datetime import date
 
 st.set_page_config(page_title="SmartBank - Tính Tiền Gửi & AI", page_icon="🏦", layout="wide")
-GEMINI_MODEL = "gemini-3.5-flash-lite"
-APP_PASSWORD = "28282828"
-
+GEMINI_MODEL, APP_PASSWORD = "gemini-3.5-flash-lite", "28282828"
 st.markdown("<style>.stMetric{background-color:#f8fafc;padding:15px;border-radius:10px;border-left:5px solid #1e3a8a;box-shadow:0 2px 4px rgba(0,0,0,0.05);}</style>", unsafe_allow_html=True)
 
 def ask_gemini(api_key: str, model: str, prompt: str) -> str:
@@ -70,10 +68,8 @@ with st.sidebar:
     st.header("🔐 Xác Thực Trợ Lý AI")
     user_pass = st.text_input("Nhập mật khẩu mở khóa AI:", type="password", placeholder="Nhập mật khẩu...")
     is_unlocked = (user_pass == APP_PASSWORD)
-    if user_pass and not is_unlocked:
-        st.error("❌ Mật khẩu không chính xác!")
-    elif is_unlocked:
-        st.success("✅ Đã mở khóa Trợ lý AI")
+    if user_pass and not is_unlocked: st.error("❌ Mật khẩu không chính xác!")
+    elif is_unlocked: st.success("✅ Đã mở khóa Trợ lý AI")
 
     api_key = ""
     if is_unlocked:
