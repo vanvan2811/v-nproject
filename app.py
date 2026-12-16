@@ -6,6 +6,8 @@ from datetime import date
 
 st.set_page_config(page_title="SmartBank - Tính Tiền Gửi & AI", page_icon="🏦", layout="wide")
 GEMINI_MODEL = "gemini-3.5-flash-lite"
+APP_PASSWORD = "28282828"
+
 st.markdown("<style>.stMetric{background-color:#f8fafc;padding:15px;border-radius:10px;border-left:5px solid #1e3a8a;box-shadow:0 2px 4px rgba(0,0,0,0.05);}</style>", unsafe_allow_html=True)
 
 def ask_gemini(api_key: str, model: str, prompt: str) -> str:
@@ -65,8 +67,19 @@ st.title("🏦 SmartBank - Hệ Thống Hoạch Định & Trợ Lý AI Tiền G�
 st.caption("Công cụ hỗ trợ Giao dịch viên tư vấn & Khách hàng tối ưu hóa dòng tiền")
 
 with st.sidebar:
-    st.header("🔑 Cấu Hình Trợ Lý AI")
-    api_key = st.text_input("Nhập Gemini API Key:", type="password", help="Dán mã API Key từ Google AI Studio")
+    st.header("🔐 Xác Thực Trợ Lý AI")
+    user_pass = st.text_input("Nhập mật khẩu mở khóa AI:", type="password", placeholder="Nhập mật khẩu...")
+    is_unlocked = (user_pass == APP_PASSWORD)
+    if user_pass and not is_unlocked:
+        st.error("❌ Mật khẩu không chính xác!")
+    elif is_unlocked:
+        st.success("✅ Đã mở khóa Trợ lý AI")
+
+    api_key = ""
+    if is_unlocked:
+        default_key = st.secrets.get("GEMINI_API_KEY", "") if hasattr(st, "secrets") else ""
+        api_key = st.text_input("Gemini API Key:", value=default_key, type="password", help="Dán mã API Key từ Google AI Studio")
+
     st.divider()
     st.header("⚙️ Thiết Lập Khoản Gửi")
     calc_mode = st.radio("Chế độ:", ["💰 Tính lãi tiền gửi (Tính xuôi)", "🎯 Hoạch định mục tiêu (Tính ngược)"])
@@ -134,8 +147,10 @@ with tab4:
         st.session_state.messages = []
         st.rerun()
 
-    if not api_key:
-        st.warning("👈 Vui lòng nhập **Gemini API Key** ở thanh công cụ bên trái để kích hoạt Chatbot.")
+    if not is_unlocked:
+        st.info("🔒 Tính năng này đang khóa. Vui lòng nhập mật khẩu **`28282828`** ở thanh công cụ bên trái để sử dụng.")
+    elif not api_key:
+        st.warning("👈 Đã mở khóa! Vui lòng dán **Gemini API Key** của bạn vào ô bên trái để bắt đầu trò chuyện.")
     else:
         if "messages" not in st.session_state or not st.session_state.messages:
             st.session_state.messages = [{"role": "assistant", "content": f"Xin chào **{cus_name}**! Tôi đã nắm được thông tin khoản gửi **{res['dep']:,.0f} VNĐ** kỳ hạn **{months} tháng** của bạn. Bạn cần tư vấn thêm gì không?"}]
@@ -149,8 +164,3 @@ with tab4:
             context = f"Chuyên viên ngân hàng SmartBank. Khách {cus_name} gửi gốc {res['dep']:,.0f} đ, {months} tháng, lãi {res['eff']:.2f}%/năm, {pay_mode}, tổng lãi {res['int']:,.0f} đ, đáo hạn {res['end_d'].strftime('%d/%m/%Y')}, lãi rút sớm {res['early']:,.0f} đ. Trả lời ngắn gọn."
             with st.chat_message("assistant"):
                 try:
-                    reply = ask_gemini(api_key, GEMINI_MODEL, f"{context}\n\nHỏi: {prompt}")
-                    st.markdown(reply)
-                    st.session_state.messages.append({"role": "assistant", "content": reply})
-                except Exception as e:
-                    st.error(f"Lỗi API: {e}")
