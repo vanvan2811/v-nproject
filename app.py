@@ -6,7 +6,19 @@ from datetime import date
 from google import genai
 
 st.set_page_config(page_title="SmartBank - Tính Tiền Gửi & AI", page_icon="🏦", layout="wide")
-GEMINI_MODEL = "gemini-3.8-flash"
+GEMINI_MODEL = "gemini-3.5-flash-lite"
+
+st.markdown("""
+    <style>
+    .stMetric {
+        background-color: #f8fafc;
+        padding: 15px;
+        border-radius: 10px;
+        border-left: 5px solid #1e3a8a;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+    }
+    </style>
+""", unsafe_allow_html=True)
 
 class SavingsEngine:
     @staticmethod
@@ -81,7 +93,7 @@ def main():
 
     with st.sidebar:
         st.header("🔑 Cấu Hình Trợ Lý AI")
-        api_key = st.text_input("Nhập Gemini API Key:", type="password", help="Lấy key miễn phí tại Google AI Studio")
+        api_key = st.text_input("Nhập Gemini API Key:", type="password", help="Dán mã API Key từ Google AI Studio")
 
         st.divider()
         st.header("⚙️ Thiết Lập Khoản Gửi")
@@ -146,13 +158,21 @@ def main():
         st.warning(f"⚠️ **Lưu ý:** Rút trước ngày **{res['end_d'].strftime('%d/%m/%Y')}** sẽ hưởng lãi không kỳ hạn (~0.1%/năm), tiền lãi chỉ khoảng **{res['early']:,.0f} VNĐ**. Nên chia nhỏ thành 2-3 sổ nếu cần rút vốn linh hoạt.")
 
     with tab4:
-        st.subheader("💬 Chuyên Viên Tư Vấn Tài Chính AI (SmartBank Assistant)")
+        col_title, col_clear = st.columns([4, 1])
+        col_title.subheader("💬 Chuyên Viên Tư Vấn Tài Chính AI (SmartBank Assistant)")
+        if col_clear.button("🗑️ Xóa lịch sử chat"):
+            st.session_state.messages = []
+            st.rerun()
+
         if not api_key:
             st.warning("👈 Vui lòng nhập **Gemini API Key** ở thanh công cụ bên trái để kích hoạt Chatbot.")
         else:
-            if "messages" not in st.session_state:
+            if "messages" not in st.session_state or len(st.session_state.messages) == 0:
                 st.session_state.messages = [
-                    {"role": "assistant", "content": f"Xin chào **{cus_name}**! Tôi đã nắm được thông tin khoản gửi **{res['dep']:,.0f} VNĐ** kỳ hạn **{months} tháng** của bạn. Bạn cần tôi tư vấn thêm về cách chia sổ, tối ưu lãi suất hay so sánh phương án gửi nào không?"}
+                    {
+                        "role": "assistant",
+                        "content": f"Xin chào **{cus_name}**! Tôi đã nắm được thông tin khoản gửi **{res['dep']:,.0f} VNĐ** kỳ hạn **{months} tháng** của bạn. Bạn cần tôi tư vấn thêm về cách chia sổ, tối ưu lãi suất hay so sánh phương án gửi nào không?"
+                    }
                 ]
 
             for msg in st.session_state.messages:
@@ -171,15 +191,3 @@ def main():
                     f"Lãi suất tổng: {res['eff']:.2f}%/năm, Hình thức: {pay_mode}, "
                     f"Tổng lãi dự kiến: {res['int']:,.0f} VNĐ, Tổng nhận đáo hạn: {res['final']:,.0f} VNĐ, "
                     f"Ngày đáo hạn: {res['end_d'].strftime('%d/%m/%Y')}, Lãi rút trước hạn: {res['early']:,.0f} VNĐ. "
-                    f"Hãy trả lời ngắn gọn, dễ hiểu, dựa trực tiếp trên các con số này để tư vấn tối ưu nhất cho khách."
-                )
-
-                with st.chat_message("assistant"):
-                    try:
-                        client = genai.Client(api_key=api_key)
-                        full_prompt = f"{context}\n\nCâu hỏi của khách hàng: {prompt}"
-                        response = client.models.generate_content(
-                            model=GEMINI_MODEL,
-                            contents=full_prompt,
-                        )
-                        reply = response.text
