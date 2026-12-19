@@ -1,319 +1,185 @@
 from __future__ import annotations
-
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
-import json
-import os
-import uuid
-import requests
+import json, os, uuid, requests
 import streamlit as st
 
-st.set_page_config(
-    page_title="SpeedyBite | Đặt Thức Ăn Nhanh Trực Tuyến",
-    page_icon="🍔",
-    layout="wide",
-    initial_sidebar_state="expanded",
-)
+st.set_page_config(page_title="SpeedyBite | Fast Food & AI", page_icon="🍔", layout="wide")
 
 D = Decimal
-ZERO = D("0")
-MONEY_UNIT = D("1")
-VAT_RATE = D("0.08")
-FREE_SHIP_THRESHOLD = D("150000")
-SHIPPING_FEE = D("20000")
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
-GEMINI_API_BASE = "https://googleapis.com"
-
+ZERO, MONEY_UNIT, VAT_RATE = D("0"), D("1"), D("0.08")
+FREE_SHIP_LIMIT, SHIP_FEE = D("150000"), D("20000")
+GEMINI_URL = "https://googleapis.com"
 
 @dataclass(frozen=True)
 class MenuItem:
-    item_id: str
+    id: str
     name: str
-    category: str
+    cat: str
     price: Decimal
-    calories: int
-    description: str
-    badge: str = ""
-    image_emoji: str = "🍔"
+    kcal: int
+    desc: str
+    emoji: str
 
-
-@dataclass
-class OrderSummary:
-    subtotal: Decimal
-    discount: Decimal
-    vat_amount: Decimal
-    shipping_fee: Decimal
-    grand_total: Decimal
-    total_items: int
-    total_calories: int
-
-
-MENU_ITEMS: tuple[MenuItem, ...] = (
-    MenuItem(
-        item_id="FF01",
-        name="Burger Bò Phô Mai Đặc Biệt",
-        category="Món chính",
-        price=D("65000"),
-        calories=580,
-        description="Thịt bò Úc nướng lửa hồng 150g, phô mai Cheddar tan chảy và sốt bí truyền.",
-        badge="Bán chạy nhất",
-        image_emoji="🍔",
-    ),
-    MenuItem(
-        item_id="FF02",
-        name="Gà Rán Giòn Cay (2 Miếng)",
-        category="Món chính",
-        price=D("72000"),
-        calories=640,
-        description="Gà tươi tẩm bột gia vị cay nồng chiên giòn rụm bên ngoài, mọng nước bên trong.",
-        badge="Cay nồng",
-        image_emoji="🍗",
-    ),
-    MenuItem(
-        item_id="FF03",
-        name="Pizza Hải Sản Pesto (Cỡ Vừa)",
-        category="Món chính",
-        price=D("129000"),
-        calories=890,
-        description="Tôm sú, mực khoanh tươi kết hợp sốt húng quế Pesto và phô mai Mozzarella.",
-        badge="Mới",
-        image_emoji="🍕",
-    ),
-    MenuItem(
-        item_id="FF04",
-        name="Gà Cuộn Tortilla Sốt Tiêu Đen",
-        category="Món chính",
-        price=D("55000"),
-        calories=430,
-        description="Ức gà nướng áp chảo cuộn bánh Tortilla mềm cùng rau củ tươi và sốt tiêu đen.",
-        badge="Ít dầu mỡ",
-        image_emoji="🌯",
-    ),
-    MenuItem(
-        item_id="FF05",
-        name="Khoai Tây Chiên Lắc Phô Mai (Lớn)",
-        category="Món ăn kèm",
-        price=D("35000"),
-        calories=380,
-        description="Khoai tây cắt múi chiên vàng giòn, phủ lớp bột phô mai béo ngậy thơm lừng.",
-        badge="Gợi ý kèm",
-        image_emoji="🍟",
-    ),
-    MenuItem(
-        item_id="FF06",
-        name="Trà Đào Cam Sả Giải Nhiệt",
-        category="Đồ uống",
-        price=D("32000"),
-        calories=140,
-        description="Trà đen ủ lạnh thanh mát kết hợp đào giòn ngọt, cam vàng và hương sả tự nhiên.",
-        badge="Giải ngấy",
-        image_emoji="🍹",
-    ),
-    MenuItem(
-        item_id="FF07",
-        name="Coca-Cola Tươi Mát Lạnh (Ly Lớn)",
-        category="Đồ uống",
-        price=D("22000"),
-        calories=160,
-        description="Nước ngọt có gas mát lạnh sảng khoái giúp cân bằng vị béo của đồ chiên rán.",
-        badge="",
-        image_emoji="🥤",
-    ),
-    MenuItem(
-        item_id="FF08",
-        name="Sữa Lắc Socola Bỉ Kem Tươi",
-        category="Đồ uống",
-        price=D("45000"),
-        calories=410,
-        description="Socola đen nguyên chất xay mịn cùng sữa tươi thanh trùng và kem whipping.",
-        badge="Yêu thích",
-        image_emoji="🧋",
-    ),
+MENU: tuple[MenuItem, ...] = (
+    MenuItem("FF01", "Burger Bò Phô Mai Đặc Biệt", "Món chính", D("65000"), 580, "Bò Úc nướng 150g, phô mai Cheddar, rau giòn.", "🍔"),
+    MenuItem("FF02", "Gà Rán Giòn Cay (2 Miếng)", "Món chính", D("72000"), 640, "Gà tươi tẩm gia vị cay giòn rụm bên ngoài.", "🍗"),
+    MenuItem("FF03", "Pizza Hải Sản Pesto (Cỡ Vừa)", "Món chính", D("129000"), 890, "Tôm mực tươi, sốt Pesto và phô mai Mozzarella.", "🍕"),
+    MenuItem("FF04", "Gà Cuộn Tortilla Tiêu Đen", "Món chính", D("55000"), 430, "Ức gà áp chảo cuộn bánh mềm, ít dầu mỡ.", "🌯"),
+    MenuItem("FF05", "Khoai Tây Chiên Lắc Phô Mai", "Món kèm", D("35000"), 380, "Khoai tây chiên giòn phủ bột phô mai béo ngậy.", "🍟"),
+    MenuItem("FF06", "Trà Đào Cam Sả Giải Nhiệt", "Đồ uống", D("32000"), 140, "Trà đen ủ lạnh thanh mát, đào giòn và cam sả.", "🍹"),
+    MenuItem("FF07", "Coca-Cola Tươi Mát Lạnh", "Đồ uống", D("22000"), 160, "Nước ngọt có gas mát lạnh giải ngấy đồ chiên.", "🥤"),
+    MenuItem("FF08", "Sữa Lắc Socola Bỉ Kem Tươi", "Đồ uống", D("45000"), 410, "Socola đen xay mịn cùng sữa tươi và kem béo.", "🧋"),
 )
+MENU_MAP = {m.id: m for m in MENU}
 
-MENU_BY_ID: dict[str, MenuItem] = {item.item_id: item for item in MENU_ITEMS}
+def fmt_vnd(val: Decimal) -> str:
+    return f"{val.quantize(MONEY_UNIT, rounding=ROUND_HALF_UP):,}đ".replace(",", ".")
 
+def calc_bill(cart: dict[str, int], promo: str, ship_mode: str) -> dict[str, Any]:
+    sub = sum((MENU_MAP[k].price * D(q) for k, q in cart.items() if q > 0), ZERO)
+    items = sum(q for q in cart.values() if q > 0)
+    kcal = sum(MENU_MAP[k].kcal * q for k, q in cart.items() if q > 0)
+    if sub == ZERO:
+        return {"sub": ZERO, "disc": ZERO, "vat": ZERO, "ship": ZERO, "total": ZERO, "items": 0, "kcal": 0}
+    code = promo.strip().upper()
+    disc = (sub * D("0.10")).quantize(MONEY_UNIT, rounding=ROUND_HALF_UP) if code == "SPEEDY10" else (D("20000") if code == "COMBO20" and sub >= D("120000") else ZERO)
+    taxable = max(ZERO, sub - disc)
+    vat = (taxable * VAT_RATE).quantize(MONEY_UNIT, rounding=ROUND_HALF_UP)
+    ship = ZERO if (ship_mode == "Nhận tại quầy" or code == "FREESHIP" or sub >= FREE_SHIP_LIMIT) else SHIP_FEE
+    return {"sub": sub, "disc": disc, "vat": vat, "ship": ship, "total": taxable + vat + ship, "items": items, "kcal": kcal}
 
-def round_vnd(amount: Decimal) -> Decimal:
-    return amount.quantize(MONEY_UNIT, rounding=ROUND_HALF_UP)
-
-
-def format_vnd(amount: Decimal) -> str:
-    return f"{round_vnd(amount):,}đ".replace(",", ".")
-
-
-def calculate_order(
-    cart: dict[str, int],
-    promo_code: str,
-    delivery_type: str,
-) -> OrderSummary:
-    subtotal = ZERO
-    total_items = 0
-    total_calories = 0
-
-    for item_id, qty in cart.items():
-        if qty > 0 and item_id in MENU_BY_ID:
-            item = MENU_BY_ID[item_id]
-            subtotal += item.price * D(qty)
-            total_items += qty
-            total_calories += item.calories * qty
-
-    if subtotal == ZERO:
-        return OrderSummary(ZERO, ZERO, ZERO, ZERO, ZERO, 0, 0)
-
-    code = promo_code.strip().upper()
-    discount = ZERO
-    free_ship_promo = False
-
-    if code == "SPEEDY10":
-        discount = round_vnd(subtotal * D("0.10"))
-    elif code == "COMBO20" and subtotal >= D("120000"):
-        discount = D("20000")
-    elif code == "FREESHIP":
-        free_ship_promo = True
-
-    taxable_amount = max(ZERO, subtotal - discount)
-    vat_amount = round_vnd(taxable_amount * VAT_RATE)
-
-    if delivery_type == "Nhận tại cửa hàng" or free_ship_promo or subtotal >= FREE_SHIP_THRESHOLD:
-        shipping = ZERO
-    else:
-        shipping = SHIPPING_FEE
-
-    grand_total = taxable_amount + vat_amount + shipping
-
-    return OrderSummary(
-        subtotal=round_vnd(subtotal),
-        discount=round_vnd(discount),
-        vat_amount=vat_amount,
-        shipping_fee=shipping,
-        grand_total=round_vnd(grand_total),
-        total_items=total_items,
-        total_calories=total_calories,
+def ask_ai(api_key: str, model: str, cart: dict[str, int], bill: dict[str, Any], history: list[dict[str, str]], prompt: str) -> str:
+    if not api_key.strip():
+        raise ValueError("Vui lòng nhập Gemini API Key ở thanh bên trái để dùng Chatbot.")
+    menu_txt = "\n".join(f"- {m.name} ({m.cat}): {fmt_vnd(m.price)}, {m.kcal} kcal" for m in MENU)
+    cart_txt = ", ".join(f"{MENU_MAP[k].name} x{q}" for k, q in cart.items() if q > 0) or "Trống"
+    sys_prompt = (
+        f"Bạn là nhân viên tư vấn của quán thức ăn nhanh SpeedyBite. Trả lời ngắn gọn, thân thiện.\n"
+        f"Thực đơn:\n{menu_txt}\nMã giảm giá: SPEEDY10 (giảm 10%), COMBO20 (giảm 20k đơn từ 120k), FREESHIP (miễn ship đơn từ 150k).\n"
+        f"Giỏ hàng hiện tại: {cart_txt} | Tạm tính: {fmt_vnd(bill['sub'])} | Tổng calo: {bill['kcal']} kcal."
     )
-
-
-def build_bot_system_prompt(cart: dict[str, int], summary: OrderSummary) -> str:
-    menu_lines = [
-        f"- [{m.item_id}] {m.name} ({m.category}): {format_vnd(m.price)} | {m.calories} kcal - {m.description}"
-        for m in MENU_ITEMS
-    ]
-    cart_lines = []
-    for item_id, qty in cart.items():
-        if qty > 0 and item_id in MENU_BY_ID:
-            m = MENU_BY_ID[item_id]
-            cart_lines.append(f"- {m.name} x{qty} = {format_vnd(m.price * D(qty))}")
-
-    cart_text = "\n".join(cart_lines) if cart_lines else "Khách hàng chưa chọn món nào."
-
-    return (
-        "Bạn là Trợ lý Tư vấn Đặt món của chuỗi thức ăn nhanh SpeedyBite.\n"
-        "Phong cách giao tiếp: Thân thiện, nhiệt tình, ngắn gọn, gợi ý combo tiết kiệm và đồ uống giải ngấy.\n"
-        "Danh sách thực đơn hiện có của cửa hàng (chỉ tư vấn đúng các món trong danh sách này):\n"
-        + "\n".join(menu_lines)
-        + "\n\nThông tin khuyến mãi đang áp dụng:\n"
-        "- Nhập mã SPEEDY10: Giảm 10% đơn hàng.\n"
-        "- Nhập mã COMBO20: Giảm 20.000đ cho đơn từ 120.000đ.\n"
-        "- Miễn phí giao hàng cho đơn từ 150.000đ hoặc dùng mã FREESHIP.\n"
-        f"\nGiỏ hàng hiện tại của khách:\n{cart_text}\n"
-        f"Tổng tạm tính: {format_vnd(summary.subtotal)} | Tổng thanh toán dự kiến: {format_vnd(summary.grand_total)} | Tổng calo: {summary.total_calories} kcal.\n"
-        "Quy tắc: Luôn báo rõ giá tiền và lượng calo nếu khách hỏi tư vấn ăn uống, gợi ý thêm món nếu khách sắp đạt mốc Freeship 150.000đ."
+    contents = [{"role": "user" if m["role"] == "user" else "model", "parts": [{"text": m["content"]}]} for m in history[-6:]]
+    contents.append({"role": "user", "parts": [{"text": prompt}]})
+    res = requests.post(
+        f"{GEMINI_URL}/{model}:generateContent?key={api_key.strip()}",
+        json={"systemInstruction": {"parts": [{"text": sys_prompt}]}, "contents": contents},
+        timeout=25,
     )
+    if res.status_code != 200:
+        raise RuntimeError(f"Lỗi AI ({res.status_code}): {res.text}")
+    return res.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
 
+if "cart" not in st.session_state:
+    st.session_state.cart = {m.id: 0 for m in MENU}
+if "orders" not in st.session_state:
+    st.session_state.orders = []
+if "chat" not in st.session_state:
+    st.session_state.chat = [{"role": "assistant", "content": "Chào bạn đến với **SpeedyBite**! 🍔 Bạn cần tư vấn combo tiết kiệm hay món ít calo?"}]
 
-def ask_food_assistant(
-    api_key: str,
-    model: str,
-    system_prompt: str,
-    history: list[dict[str, str]],
-    user_message: str,
-) -> str:
-    clean_key = api_key.strip()
-    if not clean_key:
-        raise ValueError("Vui lòng nhập Gemini API Key ở thanh bên trái để kích hoạt Chatbot tư vấn.")
-
-    url = f"{GEMINI_API_BASE}/{model}:generateContent?key={clean_key}"
-
-    contents: list[dict[str, Any]] = []
-    for msg in history[-8:]:
-        role = "user" if msg["role"] == "user" else "model"
-        contents.append({"role": role, "parts": [{"text": msg["content"]}]})
-    contents.append({"role": "user", "parts": [{"text": user_message}]})
-
-    payload = {
-        "systemInstruction": {"parts": [{"text": system_prompt}]},
-        "contents": contents,
-        "generationConfig": {
-            "temperature": 0.5,
-            "maxOutputTokens": 800,
-        },
-    }
-
-    resp = requests.post(url, json=payload, timeout=25)
-    if resp.status_code != 200:
-        try:
-            err = resp.json().get("error", {}).get("message", resp.text)
-        except json.JSONDecodeError:
-            err = resp.text
-        raise RuntimeError(f"Lỗi kết nối AI ({resp.status_code}): {err}")
-
-    data = resp.json()
-    candidates = data.get("candidates", [])
-    if not candidates:
-        raise RuntimeError("Trợ lý AI không phản hồi. Vui lòng thử lại.")
-
-    parts = candidates[0].get("content", {}).get("parts", [])
-    return "".join(p.get("text", "") for p in parts).strip()
-
-
-WELCOME_MSG = (
-    "Chào bạn đến với **SpeedyBite**! 🍔🥤 Bạn đang muốn ăn no bụng, tìm combo tiết kiệm "
-    "hay cần tôi gợi ý đồ uống giải ngấy đi kèm? Hãy nhắn cho tôi biết nhé!"
-)
-
-
-def init_session_state() -> None:
-    if "cart" not in st.session_state:
-        st.session_state.cart = {item.item_id: 0 for item in MENU_ITEMS}
-    if "order_history" not in st.session_state:
-        st.session_state.order_history = []
-    if "food_chat" not in st.session_state:
-        st.session_state.food_chat = [{"role": "assistant", "content": WELCOME_MSG}]
-
-
-init_session_state()
-
-st.title("🍔 SpeedyBite — Hệ Thống Đặt Thức Ăn Nhanh & Tư Vấn AI")
-st.caption("Giao nóng giòn trong 30 phút • Miễn phí vận chuyển cho đơn từ 150.000đ")
+st.title("🍔 SpeedyBite — Đặt Thức Ăn Nhanh & Tư Vấn AI")
+st.caption("Giao nhanh 30 phút • Miễn phí vận chuyển cho đơn từ 150.000đ")
 
 with st.sidebar:
-    st.header("🎁 Ưu Đãi Hôm Nay")
-    st.success(
-        "**SPEEDY10**: Giảm 10% toàn đơn\n\n"
-        "**COMBO20**: Giảm 20.000đ đơn từ 120k\n\n"
-        "**FREESHIP**: Miễn phí giao hàng"
-    )
-
+    st.header("🎁 Mã Khuyến Mãi")
+    st.info("**SPEEDY10**: Giảm 10%\n\n**COMBO20**: Giảm 20k đơn ≥ 120k\n\n**FREESHIP**: Miễn phí ship")
     st.divider()
-    st.header("🤖 Cấu Hình Chatbot AI")
-    api_key = st.text_input(
-        "Gemini API Key",
-        value=os.getenv("GEMINI_API_KEY", ""),
-        type="password",
-        placeholder="Dán khóa AIza... tại đây",
-    )
-    model_name = st.text_input("Model AI", value=DEFAULT_GEMINI_MODEL)
-
-    if st.button("🗑️ Làm mới giỏ hàng", use_container_width=True):
-        st.session_state.cart = {item.item_id: 0 for item in MENU_ITEMS}
+    st.header("🤖 Trợ Lý AI")
+    api_key = st.text_input("Gemini API Key", value=os.getenv("GEMINI_API_KEY", ""), type="password")
+    model_name = st.text_input("Model", value="gemini-2.5-flash")
+    if st.button("🗑️ Xóa giỏ hàng", use_container_width=True):
+        st.session_state.cart = {m.id: 0 for m in MENU}
         st.rerun()
 
-col_left, col_right = st.columns([1.65, 1.0], gap="large")
+col_main, col_cart = st.columns([1.7, 1.0], gap="large")
 
-with col_left:
-    tab_menu, tab_bot, tab_orders = st.tabs(
-        ["🍽️ Thực Đơn Đặt Món", "💬 Chatbot Tư Vấn Chọn Món", "🧾 Lịch Sử Đơn Hàng"]
-    )
+with col_main:
+    tab1, tab2, tab3 = st.tabs(["🍽️ Thực Đơn", "💬 Chatbot Tư Vấn", "🧾 Đơn Đã Đặt"])
 
-    with tab_menu:
+    with tab1:
+        cat = st.radio("Danh mục", ["Tất cả", "Món chính", "Món kèm", "Đồ uống"], horizontal=True, label_visibility="collapsed")
+        items = [m for m in MENU if cat == "Tất cả" or m.cat == cat]
+        cols = st.columns(2)
+        for i, m in enumerate(items):
+            with cols[i % 2]:
+                with st.container(border=True):
+                    st.markdown(f"### {m.emoji} {m.name}")
+                    st.caption(f"{m.cat} • {m.kcal} kcal")
+                    st.write(m.desc)
+                    c1, c2 = st.columns([1.2, 1.0])
+                    c1.markdown(f"**Giá:** :orange[{fmt_vnd(m.price)}]")
+                    qty = c2.number_input("SL", 0, 50, st.session_state.cart[m.id], key=f"q_{m.id}", label_visibility="collapsed")
+                    if qty != st.session_state.cart[m.id]:
+                        st.session_state.cart[m.id] = int(qty)
+                        st.rerun()
+
+    with tab2:
+        b1, b2 = st.columns(2)
+        q_btn = None
+        if b1.button("🍱 Gợi ý Combo dưới 120k", use_container_width=True):
+            q_btn = "Gợi ý giúp tôi 1 combo gồm món chính và nước uống dưới 120.000đ."
+        if b2.button("🥗 Thực đơn ít Calo nhất", use_container_width=True):
+            q_btn = "Tôi muốn ăn ít calo thì nên chọn món ăn và nước nào?"
+        for msg in st.session_state.chat:
+            with st.chat_message(msg["role"]):
+                st.markdown(msg["content"])
+        user_txt = q_btn or st.chat_input("Hỏi nhân viên tư vấn SpeedyBite...")
+        if user_txt:
+            st.session_state.chat.append({"role": "user", "content": user_txt})
+            with st.chat_message("user"):
+                st.markdown(user_txt)
+            with st.chat_message("assistant"):
+                with st.spinner("Đang tư vấn..."):
+                    try:
+                        bill_now = calc_bill(st.session_state.cart, "", "Giao tận nơi")
+                        ans = ask_ai(api_key, model_name.strip(), st.session_state.cart, bill_now, st.session_state.chat[:-1], user_txt)
+                        st.markdown(ans)
+                        st.session_state.chat.append({"role": "assistant", "content": ans})
+                    except Exception as e:
+                        st.error(str(e))
+
+    with tab3:
+        if not st.session_state.orders:
+            st.info("Chưa có đơn hàng nào.")
+        for o in reversed(st.session_state.orders):
+            with st.container(border=True):
+                st.markdown(f"**Mã đơn `{o['id']}`** — {o['name']} ({o['phone']}) • :green[**{o['total']}**]")
+                st.caption(o["detail"])
+
+with col_cart:
+    with st.container(border=True):
+        st.subheader("🛒 Giỏ Hàng")
+        ship_mode = st.radio("Nhận món", ["Giao tận nơi", "Nhận tại quầy"], horizontal=True)
+        promo = st.text_input("Mã giảm giá", placeholder="SPEEDY10, COMBO20, FREESHIP")
+        bill = calc_bill(st.session_state.cart, promo, ship_mode)
+
+        if bill["items"] == 0:
+            st.info("Giỏ hàng trống. Hãy chọn món bên trái!")
+        else:
+            if ship_mode == "Giao tận nơi" and bill["ship"] > ZERO:
+                st.progress(min(1.0, float(bill["sub"] / FREE_SHIP_LIMIT)))
+                st.caption(f"Mua thêm **{fmt_vnd(FREE_SHIP_LIMIT - bill['sub'])}** để được **Freeship**!")
+            st.divider()
+            for k, q in st.session_state.cart.items():
+                if q > 0:
+                    m = MENU_MAP[k]
+                    r1, r2, r3 = st.columns([2.2, 1.1, 0.5])
+                    r1.markdown(f"**{m.name}** (`x{q}`)")
+                    r2.write(fmt_vnd(m.price * D(q)))
+                    if r3.button("❌", key=f"d_{k}"):
+                        st.session_state.cart[k] = 0
+                        st.rerun()
+            st.divider()
+            st.write(f"Tạm tính ({bill['items']} món • {bill['kcal']} kcal): **{fmt_vnd(bill['sub'])}**")
+            if bill["disc"] > ZERO:
+                st.write(f"Giảm giá: :green[**-{fmt_vnd(bill['disc'])}**]")
+            st.write(f"VAT (8%): **{fmt_vnd(bill['vat'])}**")
+            st.write(f"Phí ship: **{'Miễn phí' if bill['ship'] == ZERO else fmt_vnd(bill['ship'])}**")
+            st.markdown(f"### Tổng cộng: :orange[{fmt_vnd(bill['total'])}]")
+
+            with st.form("order_form", clear_on_submit=True):
+                c_name = st.text_input("Họ tên *")
+                c_phone = st.text_input("Số điện thoại *")
+                c_addr = st.text_input("Địa chỉ giao hàng")
+                if st.form_submit_button("✅ ĐẶT MÓN NGAY", type="primary", use_container_width=True):
