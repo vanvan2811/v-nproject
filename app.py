@@ -7,7 +7,7 @@ from urllib.parse import quote
 import os, uuid, requests
 import streamlit as st
 
-st.set_page_config(page_title="Jay F&B | Đặt Thức Ăn Nhanh & Check Đơn", page_icon="🍔", layout="wide")
+st.set_page_config(page_title="Công chúa có cây búa| Đặt Thức Ăn Nhanh & Check Đơn", page_icon="🍔", layout="wide")
 
 D = Decimal
 ZERO, MONEY_UNIT, VAT_RATE = D("0"), D("1"), D("0.08")
