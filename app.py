@@ -26,6 +26,7 @@ VAT_RATE = D("0.08")  # Thuế VAT F&B 8%
 FREE_SHIP_THRESHOLD = D("150000")
 SHIPPING_FEE = D("20000")
 DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+GEMINI_API_BASE = "https://googleapis.com"
 
 
 # ==============================================================================
@@ -142,12 +143,6 @@ MENU_ITEMS: tuple[MenuItem, ...] = (
 
 MENU_BY_ID: dict[str, MenuItem] = {item.item_id: item for item in MENU_ITEMS}
 
-PROMO_CODES: dict[str, tuple[str, Decimal]] = {
-    "SPEEDY10": ("Giảm 10% tổng giá trị đơn hàng", D("0.10")),
-    "FREESHIP": ("Miễn phí giao hàng tiêu chuẩn", ZERO),
-    "COMBO20": ("Giảm 20.000đ cho đơn từ 120.000đ", D("20000")),
-}
-
 
 # ==============================================================================
 # TẦNG NGHIỆP VỤ GIỎ HÀNG & TÍNH TIỀN (ORDER ENGINE)
@@ -179,7 +174,6 @@ def calculate_order(
     if subtotal == ZERO:
         return OrderSummary(ZERO, ZERO, ZERO, ZERO, ZERO, 0, 0)
 
-    # Xử lý mã giảm giá
     code = promo_code.strip().upper()
     discount = ZERO
     free_ship_promo = False
@@ -254,7 +248,7 @@ def ask_food_assistant(
     if not clean_key:
         raise ValueError("Vui lòng nhập Gemini API Key ở thanh bên trái để kích hoạt Chatbot tư vấn.")
 
-    url = f"https://googleapis.com{model}:generateContent?key={clean_key}"
+    url = f"{GEMINI_API_BASE}/{model}:generateContent?key={clean_key}"
 
     contents: list[dict[str, Any]] = []
     for msg in history[-8:]:
@@ -292,3 +286,12 @@ def ask_food_assistant(
 # KHỞI TẠO SESSION STATE
 # ==============================================================================
 if "cart" not in st.session_state:
+    st.session_state.cart = {item.item_id: 0 for item in MENU_ITEMS}
+
+if "order_history" not in st.session_state:
+    st.session_state.order_history = []
+
+if "food_chat" not in st.session_state:
+    st.session_state.food_chat = [
+        {
+            "role": "assistant",
