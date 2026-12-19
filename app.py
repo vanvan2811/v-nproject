@@ -22,16 +22,17 @@ class MenuItem:
     kcal: int
     desc: str
     emoji: str
+    img: str
 
 MENU: tuple[MenuItem, ...] = (
-    MenuItem("FF01", "Burger Bò Phô Mai Đặc Biệt", "Món chính", D("65000"), 580, "Bò Úc nướng 150g, phô mai Cheddar, rau giòn.", "🍔"),
-    MenuItem("FF02", "Gà Rán Giòn Cay (2 Miếng)", "Món chính", D("72000"), 640, "Gà tươi tẩm gia vị cay giòn rụm bên ngoài.", "🍗"),
-    MenuItem("FF03", "Pizza Hải Sản Pesto (Cỡ Vừa)", "Món chính", D("129000"), 890, "Tôm mực tươi, sốt Pesto và phô mai Mozzarella.", "🍕"),
-    MenuItem("FF04", "Gà Cuộn Tortilla Tiêu Đen", "Món chính", D("55000"), 430, "Ức gà áp chảo cuộn bánh mềm, ít dầu mỡ.", "🌯"),
-    MenuItem("FF05", "Khoai Tây Chiên Lắc Phô Mai", "Món kèm", D("35000"), 380, "Khoai tây chiên giòn phủ bột phô mai béo ngậy.", "🍟"),
-    MenuItem("FF06", "Trà Đào Cam Sả Giải Nhiệt", "Đồ uống", D("32000"), 140, "Trà đen ủ lạnh thanh mát, đào giòn và cam sả.", "🍹"),
-    MenuItem("FF07", "Coca-Cola Tươi Mát Lạnh", "Đồ uống", D("22000"), 160, "Nước ngọt có gas mát lạnh giải ngấy đồ chiên.", "🥤"),
-    MenuItem("FF08", "Sữa Lắc Socola Bỉ Kem Tươi", "Đồ uống", D("45000"), 410, "Socola đen xay mịn cùng sữa tươi và kem béo.", "🧋"),
+    MenuItem("FF01", "Burger Bò Phô Mai Đặc Biệt", "Món chính", D("65000"), 580, "Bò Úc nướng 150g, phô mai Cheddar, rau giòn.", "🍔", "https://unsplash.com"),
+    MenuItem("FF02", "Gà Rán Giòn Cay (2 Miếng)", "Món chính", D("72000"), 640, "Gà tươi tẩm gia vị cay giòn rụm bên ngoài.", "🍗", "https://unsplash.com"),
+    MenuItem("FF03", "Pizza Hải Sản Pesto (Cỡ Vừa)", "Món chính", D("129000"), 890, "Tôm mực tươi, sốt Pesto và phô mai Mozzarella.", "🍕", "https://unsplash.com"),
+    MenuItem("FF04", "Gà Cuộn Tortilla Tiêu Đen", "Món chính", D("55000"), 430, "Ức gà áp chảo cuộn bánh mềm, ít dầu mỡ.", "🌯", "https://unsplash.com"),
+    MenuItem("FF05", "Khoai Tây Chiên Lắc Phô Mai", "Món kèm", D("35000"), 380, "Khoai tây chiên giòn phủ bột phô mai béo ngậy.", "🍟", "https://unsplash.com"),
+    MenuItem("FF06", "Trà Đào Cam Sả Giải Nhiệt", "Đồ uống", D("32000"), 140, "Trà đen ủ lạnh thanh mát, đào giòn và cam sả.", "🍹", "https://unsplash.com"),
+    MenuItem("FF07", "Coca-Cola Tươi Mát Lạnh", "Đồ uống", D("22000"), 160, "Nước ngọt có gas mát lạnh giải ngấy đồ chiên.", "🥤", "https://unsplash.com"),
+    MenuItem("FF08", "Sữa Lắc Socola Bỉ Kem Tươi", "Đồ uống", D("45000"), 410, "Socola đen xay mịn cùng sữa tươi và kem béo.", "🧋", "https://unsplash.com"),
 )
 MENU_MAP = {m.id: m for m in MENU}
 
@@ -67,7 +68,6 @@ def ask_ai(api_key: str, model: str, cart: dict[str, int], bill: dict[str, Any],
         if res.status_code != 404:
             break
     raise RuntimeError(last_err)
-
 def render_menu() -> None:
     cat = st.radio("Danh mục", ["Tất cả", "Món chính", "Món kèm", "Đồ uống"], horizontal=True, label_visibility="collapsed")
     items = [m for m in MENU if cat == "Tất cả" or m.cat == cat]
@@ -75,6 +75,7 @@ def render_menu() -> None:
     for i, m in enumerate(items):
         with cols[i % 2]:
             with st.container(border=True):
+                st.image(m.img, use_container_width=True)
                 st.markdown(f"### {m.emoji} {m.name}")
                 st.caption(f"{m.cat} • {m.kcal} kcal")
                 st.write(m.desc)
@@ -106,26 +107,30 @@ def render_chat(api_key: str, model_name: str) -> None:
                     st.error(str(e))
 
 def render_check_orders() -> None:
-    search_q = st.text_input("🔍 Nhập Mã đơn (VD: SB-A1B2C) hoặc SĐT để check đơn:", placeholder="Tìm kiếm đơn hàng...")
-    filtered = [o for o in reversed(st.session_state.orders) if not search_q.strip() or search_q.strip().lower() in o["id"].lower() or search_q.strip() in o["phone"]]
+    st.subheader("📋 Danh Sách & Tra Cứu Đơn Hàng Của Khách")
+    search_q = st.text_input("🔍 Nhập Mã đơn (VD: SB-A1B2C), Tên khách hoặc SĐT để tìm đơn:", placeholder="Tìm kiếm đơn hàng...")
+    filtered = [o for o in reversed(st.session_state.orders) if not search_q.strip() or search_q.strip().lower() in o["id"].lower() or search_q.strip().lower() in o["name"].lower() or search_q.strip() in o["phone"]]
     if not filtered:
-        st.info("Chưa có đơn hàng nào.")
+        st.info("Chưa có đơn hàng nào. Hãy chọn món bên trái và bấm Xác nhận đặt hàng bên phải!")
         return
     for o in filtered:
         with st.container(border=True):
-            st.markdown(f"### 🧾 Mã đơn: `{o['id']}` — :green[{o['status']}]")
-            st.write(f"**Khách hàng:** {o['name']} • **SĐT:** {o['phone']} • **Thời gian:** {o['time']}")
-            st.write(f"**Giao nhận:** {o['ship_mode']} ({o['addr']}) • **Thanh toán:** {o['pay']}")
+            h1, h2 = st.columns([2.2, 1.0])
+            h1.markdown(f"### 🧾 Mã đơn: `{o['id']}` — Khách: **{o['name']}**")
+            h2.markdown(f"**Trạng thái:** :green[{o['status']}]")
+            st.write(f"**SĐT:** {o['phone']} • **Thời gian đặt:** {o['time']} • **Thanh toán:** {o['pay']}")
+            st.write(f"**Hình thức nhận:** {o['ship_mode']} — **Địa chỉ/Ghi chú:** {o['addr']}")
             st.divider()
-            st.markdown("**📋 Danh sách món đã đặt:**")
+            st.markdown("**🍔 Chi tiết các món khách đã đặt:**")
             for it in o["items"]:
-                m1, m2, m3 = st.columns([2.4, 1.1, 1.0])
-                m1.write(f"{it['emoji']} {it['name']}")
-                m2.write(f"SL: **{it['qty']}** ({it['unit_price']})")
-                m3.write(f"**{it['line_total']}**")
+                m1, m2, m3, m4 = st.columns([0.5, 2.2, 1.1, 1.0])
+                m1.image(it["img"], width=48)
+                m2.markdown(f"**{it['name']}**")
+                m3.write(f"SL: **{it['qty']}** x {it['unit_price']}")
+                m4.write(f"**{it['line_total']}**")
             st.divider()
             st.write(f"Tạm tính: **{o['sub']}** | Giảm giá: **-{o['disc']}** | VAT (8%): **{o['vat']}** | Ship: **{o['ship']}**")
-            st.markdown(f"#### Tổng thanh toán: :orange[**{o['total']}**]")
+            st.markdown(f"#### Tổng tiền thanh toán: :orange[**{o['total']}**]")
             s1, s2, s3 = st.columns(3)
             if s1.button("👨‍🍳 Đang chuẩn bị", key=f"s1_{o['id']}", use_container_width=True):
                 o["status"] = "Đang chuẩn bị món"
@@ -168,3 +173,48 @@ def render_cart() -> None:
     c_name = st.text_input("Họ tên người nhận *", placeholder="Nguyễn Văn A")
     c_phone = st.text_input("Số điện thoại *", placeholder="0901234567")
     c_addr = st.text_input("Địa chỉ giao hàng *" if ship_mode == "Giao tận nơi" else "Ghi chú nhận tại quầy")
+    c_pay = st.selectbox("Thanh toán", ["Tiền mặt (COD)", "Chuyển khoản QR / Ví", "Thẻ ngân hàng"])
+    if st.button("✅ XÁC NHẬN ĐẶT HÀNG", type="primary", use_container_width=True):
+        if not c_name.strip() or not c_phone.strip():
+            st.error("Vui lòng nhập đầy đủ Họ tên và Số điện thoại.")
+        elif ship_mode == "Giao tận nơi" and not c_addr.strip():
+            st.error("Vui lòng nhập địa chỉ giao hàng.")
+        else:
+            oid = f"SB-{uuid.uuid4().hex[:5].upper()}"
+            ordered_items = [{"img": MENU_MAP[k].img, "name": MENU_MAP[k].name, "qty": q, "unit_price": fmt_vnd(MENU_MAP[k].price), "line_total": fmt_vnd(MENU_MAP[k].price * D(q))} for k, q in st.session_state.cart.items() if q > 0]
+            st.session_state.orders.append({"id": oid, "time": datetime.now().strftime("%H:%M %d/%m/%Y"), "name": c_name.strip(), "phone": c_phone.strip(), "ship_mode": ship_mode, "addr": c_addr.strip() or "Tại quầy", "pay": c_pay, "sub": fmt_vnd(bill["sub"]), "disc": fmt_vnd(bill["disc"]), "vat": fmt_vnd(bill["vat"]), "ship": "Miễn phí" if bill["ship"] == ZERO else fmt_vnd(bill["ship"]), "total": fmt_vnd(bill["total"]), "items": ordered_items, "status": "Đang chuẩn bị món"})
+            st.session_state.cart = {m.id: 0 for m in MENU}
+            st.session_state.order_ok = f"🎉 Đặt hàng thành công! Mã đơn của bạn là **{oid}**. Mở tab **🧾 Check Đơn** để xem chi tiết đơn hàng!"
+            st.rerun()
+
+for key, val in [("cart", {m.id: 0 for m in MENU}), ("orders", []), ("order_ok", ""), ("chat", [{"role": "assistant", "content": "Chào bạn đến với **SpeedyBite**! 🍔 Bạn cần tư vấn combo tiết kiệm hay món ít calo?"}])]:
+    if key not in st.session_state:
+        st.session_state[key] = val
+
+st.title("🍔 SpeedyBite — Đặt Thức Ăn Nhanh & Check Đơn Trực Tuyến")
+if st.session_state.order_ok:
+    st.success(st.session_state.order_ok)
+    st.balloons()
+    st.session_state.order_ok = ""
+
+with st.sidebar:
+    st.header("🎁 Mã Khuyến Mãi")
+    st.info("**SPEEDY10**: Giảm 10%\n\n**COMBO20**: Giảm 20k đơn ≥ 120k\n\n**FREESHIP**: Miễn phí ship")
+    st.divider()
+    st.header("🤖 Trợ Lý AI")
+    secret_key = st.secrets.get("GEMINI_API_KEY", "") if hasattr(st, "secrets") else ""
+    api_key = st.text_input("Gemini API Key", value=os.getenv("GEMINI_API_KEY", secret_key), type="password")
+    model_name = st.selectbox("Model AI", ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"])
+
+col_main, col_cart = st.columns([1.65, 1.0], gap="large")
+with col_main:
+    t1, t2, t3 = st.tabs(["🍽️ Thực Đơn", "💬 Chatbot Tư Vấn", f"🧾 Check Đơn ({len(st.session_state.orders)})"])
+    with t1:
+        render_menu()
+    with t2:
+        render_chat(api_key, model_name)
+    with t3:
+        render_check_orders()
+with col_cart:
+    with st.container(border=True):
+        render_cart()
