@@ -15,7 +15,14 @@ FREE_SHIP_LIMIT, SHIP_FEE = D("150000"), D("20000")
 GEMINI_API = "https://googleapis.com"
 
 def food_img(emoji: str, title: str, bg: str) -> str:
-    svg = f'<svg xmlns="http://w3.org" width="600" height="280"><rect width="600" height="280" rx="16" fill="{bg}"/><circle cx="300" cy="115" r="68" fill="rgba(255,255,255,0.18)"/><text x="300" y="140" font-size="76" text-anchor="middle">{emoji}</text><text x="300" y="235" font-family="Arial" font-size="24" font-weight="bold" fill="#FFF" text-anchor="middle">{title}</text></svg>'
+    svg = (
+        f'<svg xmlns="http://w3.org" width="600" height="280">'
+        f'<rect width="600" height="280" rx="16" fill="{bg}"/>'
+        f'<circle cx="300" cy="115" r="68" fill="rgba(255,255,255,0.18)"/>'
+        f'<text x="300" y="140" font-size="76" text-anchor="middle">{emoji}</text>'
+        f'<text x="300" y="235" font-family="Arial" font-size="24" font-weight="bold" fill="#FFF" text-anchor="middle">{title}</text>'
+        f'</svg>'
+    )
     return "data:image/svg+xml;utf8," + quote(svg)
 
 @dataclass(frozen=True)
@@ -75,7 +82,6 @@ def ask_ai(api_key: str, model: str, cart: dict[str, int], bill: dict[str, Any],
         if res.status_code != 404:
             break
     raise RuntimeError(last_err)
-
 for key, val in [("cart", {m.id: 0 for m in MENU}), ("orders", []), ("order_ok", ""), ("chat", [{"role": "assistant", "content": "Chào bạn đến với **SpeedyBite**! 🍔 Bạn cần tư vấn combo tiết kiệm hay món ít calo?"}])]:
     if key not in st.session_state:
         st.session_state[key] = val
@@ -96,6 +102,52 @@ with st.sidebar:
     model_name = st.selectbox("Model AI", ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"])
 
 col_main, col_cart = st.columns([1.65, 1.0], gap="large")
+
+with col_cart:
+    with st.container(border=True):
+        st.subheader("🛒 Giỏ Hàng & Tạo Đơn")
+        ship_mode = st.radio("Hình thức nhận", ["Giao tận nơi", "Nhận tại quầy"], horizontal=True)
+        promo = st.text_input("Mã giảm giá", placeholder="SPEEDY10, COMBO20, FREESHIP")
+        bill = calc_bill(st.session_state.cart, promo, ship_mode)
+        if bill["items"] == 0:
+            st.info("Giỏ hàng trống. Hãy chọn số lượng món ở thực đơn bên trái!")
+        else:
+            if ship_mode == "Giao tận nơi" and bill["ship"] > ZERO:
+                st.progress(min(1.0, float(bill["sub"] / FREE_SHIP_LIMIT)))
+                st.caption(f"Mua thêm **{fmt_vnd(FREE_SHIP_LIMIT - bill['sub'])}** để được **Freeship**!")
+            st.divider()
+            for k, q in st.session_state.cart.items():
+                if q > 0:
+                    m = MENU_MAP[k]
+                    r1, r2, r3 = st.columns([2.2, 1.1, 0.5])
+                    r1.markdown(f"**{m.name}** (`x{q}`)")
+                    r2.write(fmt_vnd(m.price * D(q)))
+                    if r3.button("❌", key=f"del_{k}"):
+                        st.session_state.cart[k] = 0
+                        st.rerun()
+            st.divider()
+            st.write(f"Tạm tính ({bill['items']} món • {bill['kcal']} kcal): **{fmt_vnd(bill['sub'])}**")
+            if bill["disc"] > ZERO:
+                st.write(f"Giảm giá: :green[**-{fmt_vnd(bill['disc'])}**]")
+            st.write(f"VAT (8%): **{fmt_vnd(bill['vat'])}** | Ship: **{'Miễn phí' if bill['ship'] == ZERO else fmt_vnd(bill['ship'])}**")
+            st.markdown(f"### Tổng thanh toán: :orange[{fmt_vnd(bill['total'])}]")
+            st.divider()
+            c_name = st.text_input("Họ tên người nhận *", placeholder="Nguyễn Văn A")
+            c_phone = st.text_input("Số điện thoại *", placeholder="0901234567")
+            c_addr = st.text_input("Địa chỉ giao hàng *" if ship_mode == "Giao tận nơi" else "Ghi chú nhận tại quầy")
+            c_pay = st.selectbox("Thanh toán", ["Tiền mặt (COD)", "Chuyển khoản QR / Ví", "Thẻ ngân hàng"])
+            if st.button("✅ XÁC NHẬN ĐẶT HÀNG", type="primary", use_container_width=True):
+                if not c_name.strip() or not c_phone.strip():
+                    st.error("Vui lòng nhập đầy đủ Họ tên và Số điện thoại.")
+                elif ship_mode == "Giao tận nơi" and not c_addr.strip():
+                    st.error("Vui lòng nhập địa chỉ giao hàng.")
+                else:
+                    oid = f"SB-{uuid.uuid4().hex[:5].upper()}"
+                    ordered_items = [{"img": MENU_MAP[k].img, "name": MENU_MAP[k].name, "qty": q, "unit_price": fmt_vnd(MENU_MAP[k].price), "line_total": fmt_vnd(MENU_MAP[k].price * D(q))} for k, q in st.session_state.cart.items() if q > 0]
+                    st.session_state.orders.append({"id": oid, "time": datetime.now().strftime("%H:%M %d/%m/%Y"), "name": c_name.strip(), "phone": c_phone.strip(), "ship_mode": ship_mode, "addr": c_addr.strip() or "Tại quầy", "pay": c_pay, "sub": fmt_vnd(bill["sub"]), "disc": fmt_vnd(bill["disc"]), "vat": fmt_vnd(bill["vat"]), "ship": "Miễn phí" if bill["ship"] == ZERO else fmt_vnd(bill["ship"]), "total": fmt_vnd(bill["total"]), "items": ordered_items, "status": "Đang chuẩn bị món"})
+                    st.session_state.cart = {m.id: 0 for m in MENU}
+                    st.session_state.order_ok = f"🎉 Đặt hàng thành công! Mã đơn của bạn là **{oid}**. Mở tab **🧾 Check Đơn** để xem chi tiết!"
+                    st.rerun()
 
 with col_main:
     t1, t2, t3 = st.tabs(["🍽️ Thực Đơn", "💬 Chatbot Tư Vấn", f"🧾 Check Đơn ({len(st.session_state.orders)})"])
@@ -153,3 +205,13 @@ with col_main:
                     m4.write(f"**{it['line_total']}**")
                 st.divider()
                 st.write(f"Tạm tính: **{o['sub']}** | Giảm giá: **-{o['disc']}** | VAT (8%): **{o['vat']}** | Ship: **{o['ship']}** | **Tổng:** :orange[**{o['total']}**]")
+                s1, s2, s3 = st.columns(3)
+                if s1.button("👨‍🍳 Đang chuẩn bị", key=f"s1_{o['id']}", use_container_width=True):
+                    o["status"] = "Đang chuẩn bị món"
+                    st.rerun()
+                if s2.button("🛵 Đang giao", key=f"s2_{o['id']}", use_container_width=True):
+                    o["status"] = "Đang giao hàng"
+                    st.rerun()
+                if s3.button("✅ Đã giao", key=f"s3_{o['id']}", use_container_width=True):
+                    o["status"] = "Đã giao thành công"
+                    st.rerun()
