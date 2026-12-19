@@ -22,7 +22,7 @@ st.set_page_config(
 D = Decimal
 ZERO = D("0")
 MONEY_UNIT = D("1")
-VAT_RATE = D("0.08")  # Thuế VAT F&B 8%
+VAT_RATE = D("0.08")
 FREE_SHIP_THRESHOLD = D("150000")
 SHIPPING_FEE = D("20000")
 DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
@@ -36,7 +36,7 @@ GEMINI_API_BASE = "https://googleapis.com"
 class MenuItem:
     item_id: str
     name: str
-    category: str  # "Món chính" | "Món ăn kèm" | "Đồ uống"
+    category: str
     price: Decimal
     calories: int
     description: str
@@ -295,3 +295,4 @@ if "food_chat" not in st.session_state:
     st.session_state.food_chat = [
         {
             "role": "assistant",
+            "content": (
