@@ -6,7 +6,7 @@ from typing import Any
 import os, uuid, requests
 import streamlit as st
 
-st.set_page_config(page_title="SpeedyBite | Đặt Đồ Ăn Nhanh & Check Đơn", page_icon="🍔", layout="wide")
+st.set_page_config(page_title="SpeedyBite | Đặt Thức Ăn Nhanh & Check Đơn", page_icon="🍔", layout="wide")
 
 D = Decimal
 ZERO, MONEY_UNIT, VAT_RATE = D("0"), D("1"), D("0.08")
@@ -52,8 +52,7 @@ def calc_bill(cart: dict[str, int], promo: str, ship_mode: str) -> dict[str, Any
     return {"sub": sub, "disc": disc, "vat": vat, "ship": ship, "total": taxable + vat + ship, "items": items, "kcal": kcal}
 
 def ask_ai(api_key: str, model: str, cart: dict[str, int], bill: dict[str, Any], history: list[dict[str, str]], prompt: str) -> str:
-    clean_key = api_key.strip()
-    if not clean_key:
+    if not api_key.strip():
         raise ValueError("Vui lòng mở thanh bên trái (>>) và nhập Gemini API Key để dùng Chatbot.")
     menu_txt = "\n".join(f"- {m.name} ({m.cat}): {fmt_vnd(m.price)}, {m.kcal} kcal" for m in MENU)
     cart_txt = ", ".join(f"{MENU_MAP[k].name} x{q}" for k, q in cart.items() if q > 0) or "Trống"
@@ -61,58 +60,13 @@ def ask_ai(api_key: str, model: str, cart: dict[str, int], bill: dict[str, Any],
     contents = [{"role": "user" if m["role"] == "user" else "model", "parts": [{"text": m["content"]}]} for m in history[-6:]]
     contents.append({"role": "user", "parts": [{"text": prompt}]})
     for m_name in list(dict.fromkeys([model.strip(), "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"])):
-        res = requests.post(f"{GEMINI_API}/{m_name}:generateContent?key={clean_key}", json={"systemInstruction": {"parts": [{"text": sys_prompt}]}, "contents": contents}, timeout=25)
+        res = requests.post(f"{GEMINI_API}/{m_name}:generateContent?key={api_key.strip()}", json={"systemInstruction": {"parts": [{"text": sys_prompt}]}, "contents": contents}, timeout=25)
         if res.status_code == 200:
             return res.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
         last_err = f"Lỗi AI ({res.status_code}): {res.text}"
         if res.status_code != 404:
             break
     raise RuntimeError(last_err)
-
-def render_cart() -> None:
-    st.subheader("🛒 Giỏ Hàng & Thanh Toán")
-    ship_mode = st.radio("Hình thức nhận", ["Giao tận nơi", "Nhận tại quầy"], horizontal=True)
-    promo = st.text_input("Mã giảm giá", placeholder="SPEEDY10, COMBO20, FREESHIP")
-    bill = calc_bill(st.session_state.cart, promo, ship_mode)
-    if bill["items"] == 0:
-        st.info("Giỏ hàng trống. Hãy chọn số lượng món ở thực đơn bên trái!")
-        return
-    if ship_mode == "Giao tận nơi" and bill["ship"] > ZERO:
-        st.progress(min(1.0, float(bill["sub"] / FREE_SHIP_LIMIT)))
-        st.caption(f"Mua thêm **{fmt_vnd(FREE_SHIP_LIMIT - bill['sub'])}** để được **Freeship**!")
-    st.divider()
-    for k, q in st.session_state.cart.items():
-        if q > 0:
-            m = MENU_MAP[k]
-            r1, r2, r3 = st.columns([2.2, 1.1, 0.5])
-            r1.markdown(f"**{m.name}** (`x{q}`)")
-            r2.write(fmt_vnd(m.price * D(q)))
-            if r3.button("❌", key=f"del_{k}"):
-                st.session_state.cart[k] = 0
-                st.rerun()
-    st.divider()
-    st.write(f"Tạm tính ({bill['items']} món • {bill['kcal']} kcal): **{fmt_vnd(bill['sub'])}**")
-    if bill["disc"] > ZERO:
-        st.write(f"Giảm giá: :green[**-{fmt_vnd(bill['disc'])}**]")
-    st.write(f"VAT (8%): **{fmt_vnd(bill['vat'])}** | Ship: **{'Miễn phí' if bill['ship'] == ZERO else fmt_vnd(bill['ship'])}**")
-    st.markdown(f"### Tổng thanh toán: :orange[{fmt_vnd(bill['total'])}]")
-    st.divider()
-    c_name = st.text_input("Họ tên người nhận *", placeholder="Nguyễn Văn A")
-    c_phone = st.text_input("Số điện thoại *", placeholder="0901234567")
-    c_addr = st.text_input("Địa chỉ giao hàng *" if ship_mode == "Giao tận nơi" else "Ghi chú nhận tại quầy")
-    c_pay = st.selectbox("Phương thức thanh toán", ["Tiền mặt (COD)", "Chuyển khoản QR / Ví", "Thẻ ngân hàng"])
-    if st.button("✅ XÁC NHẬN ĐẶT HÀNG", type="primary", use_container_width=True):
-        if not c_name.strip() or not c_phone.strip():
-            st.error("Vui lòng nhập đầy đủ Họ tên và Số điện thoại.")
-        elif ship_mode == "Giao tận nơi" and not c_addr.strip():
-            st.error("Vui lòng nhập địa chỉ giao hàng.")
-        else:
-            oid = f"SB-{uuid.uuid4().hex[:5].upper()}"
-            detail = ", ".join(f"{MENU_MAP[k].name} (x{q})" for k, q in st.session_state.cart.items() if q > 0)
-            st.session_state.orders.append({"id": oid, "time": datetime.now().strftime("%H:%M %d/%m/%Y"), "name": c_name.strip(), "phone": c_phone.strip(), "ship_mode": ship_mode, "addr": c_addr.strip() or "Tại quầy", "pay": c_pay, "total": fmt_vnd(bill["total"]), "detail": detail, "status": "Đang chuẩn bị món"})
-            st.session_state.cart = {m.id: 0 for m in MENU}
-            st.session_state.order_ok = f"🎉 Đặt hàng thành công! Mã đơn của bạn là **{oid}**. Vào tab **🧾 Check & Quản Lý Đơn** để theo dõi!"
-            st.rerun()
 
 for key, val in [("cart", {m.id: 0 for m in MENU}), ("orders", []), ("order_ok", ""), ("chat", [{"role": "assistant", "content": "Chào bạn đến với **SpeedyBite**! 🍔 Bạn cần tư vấn combo tiết kiệm hay món ít calo?"}])]:
     if key not in st.session_state:
@@ -134,8 +88,55 @@ with st.sidebar:
     model_name = st.selectbox("Model AI", ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"])
 
 col_main, col_cart = st.columns([1.65, 1.0], gap="large")
+
+with col_cart:
+    with st.container(border=True):
+        st.subheader("🛒 Giỏ Hàng & Đặt Đơn")
+        ship_mode = st.radio("Hình thức nhận", ["Giao tận nơi", "Nhận tại quầy"], horizontal=True)
+        promo = st.text_input("Mã giảm giá", placeholder="SPEEDY10, COMBO20, FREESHIP")
+        bill = calc_bill(st.session_state.cart, promo, ship_mode)
+        if bill["items"] == 0:
+            st.info("Giỏ hàng trống. Hãy chọn số lượng món ở thực đơn bên trái!")
+        else:
+            if ship_mode == "Giao tận nơi" and bill["ship"] > ZERO:
+                st.progress(min(1.0, float(bill["sub"] / FREE_SHIP_LIMIT)))
+                st.caption(f"Mua thêm **{fmt_vnd(FREE_SHIP_LIMIT - bill['sub'])}** để được **Freeship**!")
+            st.divider()
+            for k, q in st.session_state.cart.items():
+                if q > 0:
+                    m = MENU_MAP[k]
+                    r1, r2, r3 = st.columns([2.2, 1.1, 0.5])
+                    r1.markdown(f"**{m.name}** (`x{q}`)")
+                    r2.write(fmt_vnd(m.price * D(q)))
+                    if r3.button("❌", key=f"del_{k}"):
+                        st.session_state.cart[k] = 0
+                        st.rerun()
+            st.divider()
+            st.write(f"Tạm tính ({bill['items']} món • {bill['kcal']} kcal): **{fmt_vnd(bill['sub'])}**")
+            if bill["disc"] > ZERO:
+                st.write(f"Giảm giá: :green[**-{fmt_vnd(bill['disc'])}**]")
+            st.write(f"VAT (8%): **{fmt_vnd(bill['vat'])}** | Ship: **{'Miễn phí' if bill['ship'] == ZERO else fmt_vnd(bill['ship'])}**")
+            st.markdown(f"### Tổng thanh toán: :orange[{fmt_vnd(bill['total'])}]")
+            st.divider()
+            c_name = st.text_input("Họ tên người nhận *", placeholder="Nguyễn Văn A")
+            c_phone = st.text_input("Số điện thoại *", placeholder="0901234567")
+            c_addr = st.text_input("Địa chỉ giao hàng *" if ship_mode == "Giao tận nơi" else "Ghi chú nhận tại quầy")
+            c_pay = st.selectbox("Thanh toán", ["Tiền mặt (COD)", "Chuyển khoản QR / Ví", "Thẻ ngân hàng"])
+            if st.button("✅ XÁC NHẬN ĐẶT HÀNG", type="primary", use_container_width=True):
+                if not c_name.strip() or not c_phone.strip():
+                    st.error("Vui lòng nhập đầy đủ Họ tên và Số điện thoại.")
+                elif ship_mode == "Giao tận nơi" and not c_addr.strip():
+                    st.error("Vui lòng nhập địa chỉ giao hàng.")
+                else:
+                    oid = f"SB-{uuid.uuid4().hex[:5].upper()}"
+                    detail = ", ".join(f"{MENU_MAP[k].name} (x{q})" for k, q in st.session_state.cart.items() if q > 0)
+                    st.session_state.orders.append({"id": oid, "time": datetime.now().strftime("%H:%M %d/%m/%Y"), "name": c_name.strip(), "phone": c_phone.strip(), "ship_mode": ship_mode, "addr": c_addr.strip() or "Tại quầy", "pay": c_pay, "total": fmt_vnd(bill["total"]), "detail": detail, "status": "Đang chuẩn bị món"})
+                    st.session_state.cart = {m.id: 0 for m in MENU}
+                    st.session_state.order_ok = f"🎉 Đặt hàng thành công! Mã đơn của bạn là **{oid}**. Vào tab **🧾 Check Đơn** để theo dõi!"
+                    st.rerun()
+
 with col_main:
-    tab1, tab2, tab3 = st.tabs(["🍽️ Thực Đơn", "💬 Chatbot Tư Vấn", f"🧾 Check & Quản Lý Đơn ({len(st.session_state.orders)})"])
+    tab1, tab2, tab3 = st.tabs(["🍽️ Thực Đơn", "💬 Chatbot Tư Vấn", f"🧾 Check Đơn ({len(st.session_state.orders)})"])
     with tab1:
         cat = st.radio("Danh mục", ["Tất cả", "Món chính", "Món kèm", "Đồ uống"], horizontal=True, label_visibility="collapsed")
         items = [m for m in MENU if cat == "Tất cả" or m.cat == cat]
@@ -155,9 +156,3 @@ with col_main:
     with tab2:
         b1, b2 = st.columns(2)
         q_btn = "Gợi ý combo ngon dưới 120k." if b1.button("🍱 Combo dưới 120k", use_container_width=True) else ("Món nào ít calo nhất?" if b2.button("🥗 Thực đơn ít Calo", use_container_width=True) else None)
-        for msg in st.session_state.chat:
-            with st.chat_message(msg["role"]):
-                st.markdown(msg["content"])
-        user_txt = q_btn or st.chat_input("Hỏi nhân viên tư vấn SpeedyBite...")
-        if user_txt:
-            st.session_state.chat.append({"role": "user", "content": user_txt})
