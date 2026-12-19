@@ -10,7 +10,7 @@ st.set_page_config(page_title="SpeedyBite | Fast Food & AI", page_icon="🍔", l
 D = Decimal
 ZERO, MONEY_UNIT, VAT_RATE = D("0"), D("1"), D("0.08")
 FREE_SHIP_LIMIT, SHIP_FEE = D("150000"), D("20000")
-GEMINI_API = "https://generativelanguage.googleapis.com/v1beta/models"
+GEMINI_API = "https://googleapis.com"
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
 
 @dataclass(frozen=True)
@@ -53,7 +53,7 @@ def calc_bill(cart: dict[str, int], promo: str, ship_mode: str) -> dict[str, Any
 
 def ask_ai(api_key: str, model: str, cart: dict[str, int], bill: dict[str, Any], history: list[dict[str, str]], prompt: str) -> str:
     if not api_key.strip():
-        raise ValueError("Vui lòng nhập Gemini API Key ở thanh bên trái để dùng Chatbot.")
+        raise ValueError("Vui lòng mở thanh bên trái (>>) và nhập Gemini API Key để dùng Chatbot.")
     menu_txt = "\n".join(f"- {m.name} ({m.cat}): {fmt_vnd(m.price)}, {m.kcal} kcal" for m in MENU)
     cart_txt = ", ".join(f"{MENU_MAP[k].name} x{q}" for k, q in cart.items() if q > 0) or "Trống"
     sys_prompt = f"Bạn là nhân viên tư vấn quán SpeedyBite. Thực đơn:\n{menu_txt}\nMã: SPEEDY10 (-10%), COMBO20 (-20k đơn >=120k), FREESHIP (miễn ship >=150k).\nGiỏ hàng: {cart_txt} | Tạm tính: {fmt_vnd(bill['sub'])} | Calo: {bill['kcal']} kcal."
@@ -72,6 +72,17 @@ def ask_ai(api_key: str, model: str, cart: dict[str, int], bill: dict[str, Any],
             err_msg = res.text
         raise RuntimeError(f"Lỗi AI ({res.status_code}): {err_msg}")
     return res.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+
+def process_checkout(c_name: str, c_phone: str, total_str: str) -> None:
+    if not c_name.strip() or not c_phone.strip():
+        st.error("Vui lòng nhập Họ tên và Số điện thoại.")
+        return
+    oid = f"SB-{uuid.uuid4().hex[:5].upper()}"
+    detail = ", ".join(f"{MENU_MAP[k].name} x{q}" for k, q in st.session_state.cart.items() if q > 0)
+    st.session_state.orders.append({"id": oid, "name": c_name, "phone": c_phone, "total": total_str, "detail": detail})
+    st.session_state.cart = {m.id: 0 for m in MENU}
+    st.success(f"Đặt hàng thành công! Mã đơn: **{oid}**")
+    st.balloons()
 
 if "cart" not in st.session_state:
     st.session_state.cart = {m.id: 0 for m in MENU}
@@ -168,11 +179,3 @@ with col_cart:
             st.divider()
             st.write(f"Tạm tính ({bill['items']} món • {bill['kcal']} kcal): **{fmt_vnd(bill['sub'])}**")
             if bill["disc"] > ZERO:
-                st.write(f"Giảm giá: :green[**-{fmt_vnd(bill['disc'])}**]")
-            st.write(f"VAT (8%): **{fmt_vnd(bill['vat'])}** | Ship: **{'Miễn phí' if bill['ship'] == ZERO else fmt_vnd(bill['ship'])}**")
-            st.markdown(f"### Tổng cộng: :orange[{fmt_vnd(bill['total'])}]")
-            with st.form("order_form", clear_on_submit=True):
-                c_name = st.text_input("Họ tên *")
-                c_phone = st.text_input("Số điện thoại *")
-                c_addr = st.text_input("Địa chỉ giao hàng")
-                if st.form_submit_button("✅ ĐẶT MÓN NGAY", type="primary", use_container_width=True):
