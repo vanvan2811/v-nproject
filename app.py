@@ -14,16 +14,16 @@ ZERO, MONEY_UNIT, VAT_RATE = D("0"), D("1"), D("0.08")
 FREE_SHIP_LIMIT, SHIP_FEE = D("150000"), D("20000")
 GEMINI_API = "https://googleapis.com"
 
-def make_food_card_img(emoji: str, title: str, bg_color: str) -> str:
+def make_food_img(emoji: str, title: str, bg: str) -> str:
     svg = (
-        f'<svg xmlns="http://w3.org" width="600" height="320" viewBox="0 0 600 320">'
+        f'<svg xmlns="http://w3.org" width="600" height="300" viewBox="0 0 600 300">'
         f'<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">'
-        f'<stop offset="0%" stop-color="{bg_color}"/><stop offset="100%" stop-color="#1E293B"/>'
+        f'<stop offset="0%" stop-color="{bg}"/><stop offset="100%" stop-color="#1E293B"/>'
         f'</linearGradient></defs>'
-        f'<rect width="600" height="320" rx="18" fill="url(#g)"/>'
-        f'<circle cx="300" cy="135" r="78" fill="rgba(255,255,255,0.14)"/>'
-        f'<text x="300" y="162" font-size="88" text-anchor="middle">{emoji}</text>'
-        f'<text x="300" y="268" font-family="Arial, sans-serif" font-size="24" font-weight="bold" fill="#FFFFFF" text-anchor="middle">{title}</text>'
+        f'<rect width="600" height="300" rx="16" fill="url(#g)"/>'
+        f'<circle cx="300" cy="125" r="72" fill="rgba(255,255,255,0.15)"/>'
+        f'<text x="300" y="150" font-size="82" text-anchor="middle">{emoji}</text>'
+        f'<text x="300" y="250" font-family="Arial" font-size="24" font-weight="bold" fill="#FFF" text-anchor="middle">{title}</text>'
         f'</svg>'
     )
     return "data:image/svg+xml;utf8," + quote(svg)
@@ -40,14 +40,14 @@ class MenuItem:
     img: str
 
 MENU: tuple[MenuItem, ...] = (
-    MenuItem("FF01", "Burger Bò Phô Mai Đặc Biệt", "Món chính", D("65000"), 580, "Bò Úc nướng 150g, phô mai Cheddar, rau giòn.", "🍔", make_food_card_img("🍔", "BURGER BÒ PHÔ MAI", "#EA580C")),
-    MenuItem("FF02", "Gà Rán Giòn Cay (2 Miếng)", "Món chính", D("72000"), 640, "Gà tươi tẩm gia vị cay giòn rụm bên ngoài.", "🍗", make_food_card_img("🍗", "GÀ RÁN GIÒN CAY", "#DC2626")),
-    MenuItem("FF03", "Pizza Hải Sản Pesto (Cỡ Vừa)", "Món chính", D("129000"), 890, "Tôm mực tươi, sốt Pesto và phô mai Mozzarella.", "🍕", make_food_card_img("🍕", "PIZZA HẢI SẢN PESTO", "#D97706")),
-    MenuItem("FF04", "Gà Cuộn Tortilla Tiêu Đen", "Món chính", D("55000"), 430, "Ức gà áp chảo cuộn bánh mềm, ít dầu mỡ.", "🌯", make_food_card_img("🌯", "GÀ CUỘN TIÊU ĐEN", "#16A34A")),
-    MenuItem("FF05", "Khoai Tây Chiên Lắc Phô Mai", "Món kèm", D("35000"), 380, "Khoai tây chiên giòn phủ bột phô mai béo ngậy.", "🍟", make_food_card_img("🍟", "KHOAI TÂY PHÔ MAI", "#CA8A04")),
-    MenuItem("FF06", "Trà Đào Cam Sả Giải Nhiệt", "Đồ uống", D("32000"), 140, "Trà đen ủ lạnh thanh mát, đào giòn và cam sả.", "🍹", make_food_card_img("🍹", "TRÀ ĐÀO CAM SẢ", "#E11D48")),
-    MenuItem("FF07", "Coca-Cola Tươi Mát Lạnh", "Đồ uống", D("22000"), 160, "Nước ngọt có gas mát lạnh giải ngấy đồ chiên.", "🥤", make_food_card_img("🥤", "COCA-COLA MÁT LẠNH", "#B91C1C")),
-    MenuItem("FF08", "Sữa Lắc Socola Bỉ Kem Tươi", "Đồ uống", D("45000"), 410, "Socola đen xay mịn cùng sữa tươi và kem béo.", "🧋", make_food_card_img("🧋", "SỮA LẮC SOCOLA BỈ", "#7C2D12")),
+    MenuItem("FF01", "Burger Bò Phô Mai Đặc Biệt", "Món chính", D("65000"), 580, "Bò Úc nướng 150g, phô mai Cheddar, rau giòn.", "🍔", make_food_img("🍔", "BURGER BÒ PHÔ MAI", "#EA580C")),
+    MenuItem("FF02", "Gà Rán Giòn Cay (2 Miếng)", "Món chính", D("72000"), 640, "Gà tươi tẩm gia vị cay giòn rụm bên ngoài.", "🍗", make_food_img("🍗", "GÀ RÁN GIÒN CAY", "#DC2626")),
+    MenuItem("FF03", "Pizza Hải Sản Pesto (Cỡ Vừa)", "Món chính", D("129000"), 890, "Tôm mực tươi, sốt Pesto và phô mai Mozzarella.", "🍕", make_food_img("🍕", "PIZZA HẢI SẢN PESTO", "#D97706")),
+    MenuItem("FF04", "Gà Cuộn Tortilla Tiêu Đen", "Món chính", D("55000"), 430, "Ức gà áp chảo cuộn bánh mềm, ít dầu mỡ.", "🌯", make_food_img("🌯", "GÀ CUỘN TIÊU ĐEN", "#16A34A")),
+    MenuItem("FF05", "Khoai Tây Chiên Lắc Phô Mai", "Món kèm", D("35000"), 380, "Khoai tây chiên giòn phủ bột phô mai béo ngậy.", "🍟", make_food_img("🍟", "KHOAI TÂY PHÔ MAI", "#CA8A04")),
+    MenuItem("FF06", "Trà Đào Cam Sả Giải Nhiệt", "Đồ uống", D("32000"), 140, "Trà đen ủ lạnh thanh mát, đào giòn và cam sả.", "🍹", make_food_img("🍹", "TRÀ ĐÀO CAM SẢ", "#E11D48")),
+    MenuItem("FF07", "Coca-Cola Tươi Mát Lạnh", "Đồ uống", D("22000"), 160, "Nước ngọt có gas mát lạnh giải ngấy đồ chiên.", "🥤", make_food_img("🥤", "COCA-COLA MÁT LẠNH", "#B91C1C")),
+    MenuItem("FF08", "Sữa Lắc Socola Bỉ Kem Tươi", "Đồ uống", D("45000"), 410, "Socola đen xay mịn cùng sữa tươi và kem béo.", "🧋", make_food_img("🧋", "SỮA LẮC SOCOLA BỈ", "#7C2D12")),
 )
 MENU_MAP = {m.id: m for m in MENU}
 
@@ -81,11 +81,7 @@ def ask_ai(api_key: str, model: str, cart: dict[str, int], bill: dict[str, Any],
         res = requests.post(f"{GEMINI_API}/{m_name}:generateContent?key={clean_key}", json={"systemInstruction": {"parts": [{"text": sys_prompt}]}, "contents": contents}, timeout=25)
         if res.status_code == 200:
             return res.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
-        try:
-            err_detail = res.json().get("error", {}).get("message", res.text)
-        except Exception:
-            err_detail = res.text
-        last_err = f"Lỗi AI ({res.status_code}): {err_detail}"
+        last_err = f"Lỗi AI ({res.status_code}): {res.text}"
         if res.status_code != 404:
             break
     raise RuntimeError(last_err)
@@ -130,7 +126,7 @@ def render_chat(api_key: str, model_name: str) -> None:
 
 def render_check_orders() -> None:
     st.subheader("📋 Danh Sách & Tra Cứu Đơn Hàng Của Khách")
-    search_q = st.text_input("🔍 Nhập Mã đơn (VD: SB-A1B2C), Tên khách hoặc SĐT để tìm đơn:", placeholder="Tìm kiếm đơn hàng...")
+    search_q = st.text_input("🔍 Nhập Mã đơn (VD: SB-A1B2C), Tên khách hoặc SĐT:", placeholder="Tìm kiếm đơn hàng...")
     filtered = [o for o in reversed(st.session_state.orders) if not search_q.strip() or search_q.strip().lower() in o["id"].lower() or search_q.strip().lower() in o["name"].lower() or search_q.strip() in o["phone"]]
     if not filtered:
         st.info("Chưa có đơn hàng nào. Hãy chọn món bên trái và bấm Xác nhận đặt hàng bên phải!")
@@ -140,8 +136,8 @@ def render_check_orders() -> None:
             h1, h2 = st.columns([2.2, 1.0])
             h1.markdown(f"### 🧾 Mã đơn: `{o['id']}` — Khách: **{o['name']}**")
             h2.markdown(f"**Trạng thái:** :green[{o['status']}]")
-            st.write(f"**SĐT:** {o['phone']} • **Thời gian đặt:** {o['time']} • **Thanh toán:** {o['pay']}")
-            st.write(f"**Hình thức nhận:** {o['ship_mode']} — **Địa chỉ/Ghi chú:** {o['addr']}")
+            st.write(f"**SĐT:** {o['phone']} • **Thời gian:** {o['time']} • **Thanh toán:** {o['pay']}")
+            st.write(f"**Hình thức:** {o['ship_mode']} — **Địa chỉ/Ghi chú:** {o['addr']}")
             st.divider()
             st.markdown("**🍔 Chi tiết các món khách đã đặt:**")
             for it in o["items"]:
@@ -158,3 +154,10 @@ def render_check_orders() -> None:
                 o["status"] = "Đang chuẩn bị món"
                 st.rerun()
             if s2.button("🛵 Đang giao hàng", key=f"s2_{o['id']}", use_container_width=True):
+                o["status"] = "Đang giao hàng"
+                st.rerun()
+            if s3.button("✅ Đã giao", key=f"s3_{o['id']}", use_container_width=True):
+                o["status"] = "Đã giao thành công"
+                st.rerun()
+
+def render_cart() -> None:
