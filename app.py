@@ -10,7 +10,8 @@ st.set_page_config(page_title="SpeedyBite | Fast Food & AI", page_icon="🍔", l
 D = Decimal
 ZERO, MONEY_UNIT, VAT_RATE = D("0"), D("1"), D("0.08")
 FREE_SHIP_LIMIT, SHIP_FEE = D("150000"), D("20000")
-GEMINI_API = "https://googleapis.com"
+GEMINI_API = "https://generativelanguage.googleapis.com/v1beta/models"
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
 
 @dataclass(frozen=True)
 class MenuItem:
@@ -58,9 +59,18 @@ def ask_ai(api_key: str, model: str, cart: dict[str, int], bill: dict[str, Any],
     sys_prompt = f"Bạn là nhân viên tư vấn quán SpeedyBite. Thực đơn:\n{menu_txt}\nMã: SPEEDY10 (-10%), COMBO20 (-20k đơn >=120k), FREESHIP (miễn ship >=150k).\nGiỏ hàng: {cart_txt} | Tạm tính: {fmt_vnd(bill['sub'])} | Calo: {bill['kcal']} kcal."
     contents = [{"role": "user" if m["role"] == "user" else "model", "parts": [{"text": m["content"]}]} for m in history[-6:]]
     contents.append({"role": "user", "parts": [{"text": prompt}]})
-    res = requests.post(f"{GEMINI_API}/{model}:generateContent?key={api_key.strip()}", json={"systemInstruction": {"parts": [{"text": sys_prompt}]}, "contents": contents}, timeout=25)
+    clean_model = model.strip().removeprefix("models/")
+    res = requests.post(
+        f"{GEMINI_API}/{clean_model}:generateContent?key={api_key.strip()}",
+        json={"systemInstruction": {"parts": [{"text": sys_prompt}]}, "contents": contents},
+        timeout=25,
+    )
     if res.status_code != 200:
-        raise RuntimeError(f"Lỗi AI ({res.status_code}): {res.text}")
+        try:
+            err_msg = res.json().get("error", {}).get("message", res.text)
+        except Exception:
+            err_msg = res.text
+        raise RuntimeError(f"Lỗi AI ({res.status_code}): {err_msg}")
     return res.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
 
 if "cart" not in st.session_state:
@@ -77,9 +87,9 @@ with st.sidebar:
     st.header("🎁 Mã Khuyến Mãi")
     st.info("**SPEEDY10**: Giảm 10%\n\n**COMBO20**: Giảm 20k đơn ≥ 120k\n\n**FREESHIP**: Miễn phí ship")
     st.divider()
-    st.header("🤖 Trợ Lý AI")
+    st.header("🤖 Trợ Lý AI (Gemini 3.5 Flash-Lite)")
     api_key = st.text_input("Gemini API Key", value=os.getenv("GEMINI_API_KEY", ""), type="password")
-    model_name = st.text_input("Model", value="gemini-2.5-flash")
+    model_name = st.text_input("Model", value=DEFAULT_MODEL)
     if st.button("🗑️ Xóa giỏ hàng", use_container_width=True):
         st.session_state.cart = {m.id: 0 for m in MENU}
         st.rerun()
@@ -117,9 +127,9 @@ with col_main:
             with st.chat_message("user"):
                 st.markdown(user_txt)
             with st.chat_message("assistant"):
-                with st.spinner("Đang tư vấn..."):
+                with st.spinner("Gemini 3.5 Flash-Lite đang tư vấn..."):
                     try:
-                        ans = ask_ai(api_key, model_name.strip(), st.session_state.cart, calc_bill(st.session_state.cart, "", "Giao tận nơi"), st.session_state.chat[:-1], user_txt)
+                        ans = ask_ai(api_key, model_name, st.session_state.cart, calc_bill(st.session_state.cart, "", "Giao tận nơi"), st.session_state.chat[:-1], user_txt)
                         st.markdown(ans)
                         st.session_state.chat.append({"role": "assistant", "content": ans})
                     except Exception as e:
@@ -166,8 +176,3 @@ with col_cart:
                 c_phone = st.text_input("Số điện thoại *")
                 c_addr = st.text_input("Địa chỉ giao hàng")
                 if st.form_submit_button("✅ ĐẶT MÓN NGAY", type="primary", use_container_width=True):
-                    if not c_name.strip() or not c_phone.strip():
-                        st.error("Vui lòng nhập Họ tên và Số điện thoại.")
-                    else:
-                        oid = f"SB-{uuid.uuid4().hex[:5].upper()}"
-                        detail = ", ".join(f"{MENU_MAP[k].name} x{q}" for k, q in st.session_state.cart.items() if q > 0)
