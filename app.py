@@ -129,10 +129,35 @@ with col_cart:
                     st.error("Vui lòng nhập địa chỉ giao hàng.")
                 else:
                     oid = f"SB-{uuid.uuid4().hex[:5].upper()}"
-                    detail = ", ".join(f"{MENU_MAP[k].name} (x{q})" for k, q in st.session_state.cart.items() if q > 0)
-                    st.session_state.orders.append({"id": oid, "time": datetime.now().strftime("%H:%M %d/%m/%Y"), "name": c_name.strip(), "phone": c_phone.strip(), "ship_mode": ship_mode, "addr": c_addr.strip() or "Tại quầy", "pay": c_pay, "total": fmt_vnd(bill["total"]), "detail": detail, "status": "Đang chuẩn bị món"})
+                    ordered_items = [
+                        {
+                            "emoji": MENU_MAP[k].emoji,
+                            "name": MENU_MAP[k].name,
+                            "qty": q,
+                            "unit_price": fmt_vnd(MENU_MAP[k].price),
+                            "line_total": fmt_vnd(MENU_MAP[k].price * D(q)),
+                        }
+                        for k, q in st.session_state.cart.items()
+                        if q > 0
+                    ]
+                    st.session_state.orders.append({
+                        "id": oid,
+                        "time": datetime.now().strftime("%H:%M %d/%m/%Y"),
+                        "name": c_name.strip(),
+                        "phone": c_phone.strip(),
+                        "ship_mode": ship_mode,
+                        "addr": c_addr.strip() or "Tại quầy",
+                        "pay": c_pay,
+                        "sub": fmt_vnd(bill["sub"]),
+                        "disc": fmt_vnd(bill["disc"]),
+                        "vat": fmt_vnd(bill["vat"]),
+                        "ship": "Miễn phí" if bill["ship"] == ZERO else fmt_vnd(bill["ship"]),
+                        "total": fmt_vnd(bill["total"]),
+                        "items": ordered_items,
+                        "status": "Đang chuẩn bị món",
+                    })
                     st.session_state.cart = {m.id: 0 for m in MENU}
-                    st.session_state.order_ok = f"🎉 Đặt hàng thành công! Mã đơn của bạn là **{oid}**. Vào tab **🧾 Check Đơn** để theo dõi!"
+                    st.session_state.order_ok = f"🎉 Đặt hàng thành công! Mã đơn của bạn là **{oid}**. Vào tab **🧾 Check Đơn** để xem chi tiết món!"
                     st.rerun()
 
 with col_main:
@@ -142,17 +167,3 @@ with col_main:
         items = [m for m in MENU if cat == "Tất cả" or m.cat == cat]
         cols = st.columns(2)
         for i, m in enumerate(items):
-            with cols[i % 2]:
-                with st.container(border=True):
-                    st.markdown(f"### {m.emoji} {m.name}")
-                    st.caption(f"{m.cat} • {m.kcal} kcal")
-                    st.write(m.desc)
-                    c1, c2 = st.columns([1.2, 1.0])
-                    c1.markdown(f"**Giá:** :orange[{fmt_vnd(m.price)}]")
-                    qty = c2.number_input("SL", 0, 50, st.session_state.cart[m.id], key=f"q_{m.id}", label_visibility="collapsed")
-                    if qty != st.session_state.cart[m.id]:
-                        st.session_state.cart[m.id] = int(qty)
-                        st.rerun()
-    with tab2:
-        b1, b2 = st.columns(2)
-        q_btn = "Gợi ý combo ngon dưới 120k." if b1.button("🍱 Combo dưới 120k", use_container_width=True) else ("Món nào ít calo nhất?" if b2.button("🥗 Thực đơn ít Calo", use_container_width=True) else None)
