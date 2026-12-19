@@ -54,7 +54,7 @@ def calc_bill(cart: dict[str, int], promo: str, ship_mode: str) -> dict[str, Any
 def ask_ai(api_key: str, model: str, cart: dict[str, int], bill: dict[str, Any], history: list[dict[str, str]], prompt: str) -> str:
     clean_key = api_key.strip()
     if not clean_key:
-        raise ValueError("Vui lòng mở thanh bên trái (>>) và dán Gemini API Key để kích hoạt Chatbot.")
+        raise ValueError("Vui lòng mở thanh bên trái (>>) và dán Gemini API Key để dùng Chatbot.")
     menu_txt = "\n".join(f"- {m.name} ({m.cat}): {fmt_vnd(m.price)}, {m.kcal} kcal" for m in MENU)
     cart_txt = ", ".join(f"{MENU_MAP[k].name} x{q}" for k, q in cart.items() if q > 0) or "Trống"
     sys_prompt = f"Bạn là nhân viên tư vấn quán SpeedyBite. Thực đơn:\n{menu_txt}\nMã: SPEEDY10 (-10%), COMBO20 (-20k đơn >=120k), FREESHIP (miễn ship >=150k).\nGiỏ hàng: {cart_txt} | Tạm tính: {fmt_vnd(bill['sub'])} | Calo: {bill['kcal']} kcal."
@@ -84,6 +84,7 @@ st.title("🍔 SpeedyBite — Đặt Thức Ăn Nhanh & Tư Vấn AI")
 st.caption("Giao nhanh 30 phút • Miễn phí vận chuyển cho đơn từ 150.000đ")
 if st.session_state.order_ok:
     st.success(st.session_state.order_ok)
+    st.balloons()
     st.session_state.order_ok = ""
 
 with st.sidebar:
