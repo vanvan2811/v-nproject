@@ -295,4 +295,3 @@ if "food_chat" not in st.session_state:
     st.session_state.food_chat = [
         {
             "role": "assistant",
-            "content": (
