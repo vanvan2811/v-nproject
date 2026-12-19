@@ -9,9 +9,6 @@ import uuid
 import requests
 import streamlit as st
 
-# ==============================================================================
-# CẤU HÌNH HỆ THỐNG & TRANG WEB
-# ==============================================================================
 st.set_page_config(
     page_title="SpeedyBite | Đặt Thức Ăn Nhanh Trực Tuyến",
     page_icon="🍔",
@@ -29,9 +26,6 @@ DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
 GEMINI_API_BASE = "https://googleapis.com"
 
 
-# ==============================================================================
-# TẦNG MÔ HÌNH DỮ LIỆU (DOMAIN MODELS)
-# ==============================================================================
 @dataclass(frozen=True)
 class MenuItem:
     item_id: str
@@ -55,9 +49,6 @@ class OrderSummary:
     total_calories: int
 
 
-# ==============================================================================
-# DANH MỤC THỰC ĐƠN CHUẨN (8 MÓN ĂN & ĐỒ UỐNG)
-# ==============================================================================
 MENU_ITEMS: tuple[MenuItem, ...] = (
     MenuItem(
         item_id="FF01",
@@ -144,9 +135,6 @@ MENU_ITEMS: tuple[MenuItem, ...] = (
 MENU_BY_ID: dict[str, MenuItem] = {item.item_id: item for item in MENU_ITEMS}
 
 
-# ==============================================================================
-# TẦNG NGHIỆP VỤ GIỎ HÀNG & TÍNH TIỀN (ORDER ENGINE)
-# ==============================================================================
 def round_vnd(amount: Decimal) -> Decimal:
     return amount.quantize(MONEY_UNIT, rounding=ROUND_HALF_UP)
 
@@ -206,9 +194,6 @@ def calculate_order(
     )
 
 
-# ==============================================================================
-# TẦNG TRỢ LÝ TƯ VẤN AI (GEMINI INTEGRATION)
-# ==============================================================================
 def build_bot_system_prompt(cart: dict[str, int], summary: OrderSummary) -> str:
     menu_lines = [
         f"- [{m.item_id}] {m.name} ({m.category}): {format_vnd(m.price)} | {m.calories} kcal - {m.description}"
@@ -254,7 +239,7 @@ def ask_food_assistant(
     for msg in history[-8:]:
         role = "user" if msg["role"] == "user" else "model"
         contents.append({"role": role, "parts": [{"text": msg["content"]}]})
-    contents.append({"role": role, "parts": [{"text": user_message}]})
+    contents.append({"role": "user", "parts": [{"text": user_message}]})
 
     payload = {
         "systemInstruction": {"parts": [{"text": system_prompt}]},
@@ -282,18 +267,53 @@ def ask_food_assistant(
     return "".join(p.get("text", "") for p in parts).strip()
 
 
-# ==============================================================================
-# KHỞI TẠO SESSION STATE
-# ==============================================================================
 WELCOME_MSG = (
     "Chào bạn đến với **SpeedyBite**! 🍔🥤 Bạn đang muốn ăn no bụng, tìm combo tiết kiệm "
     "hay cần tôi gợi ý đồ uống giải ngấy đi kèm? Hãy nhắn cho tôi biết nhé!"
 )
 
-if "cart" not in st.session_state:
-    st.session_state.cart = {item.item_id: 0 for item in MENU_ITEMS}
 
-if "order_history" not in st.session_state:
-    st.session_state.order_history = []
+def init_session_state() -> None:
+    if "cart" not in st.session_state:
+        st.session_state.cart = {item.item_id: 0 for item in MENU_ITEMS}
+    if "order_history" not in st.session_state:
+        st.session_state.order_history = []
+    if "food_chat" not in st.session_state:
+        st.session_state.food_chat = [{"role": "assistant", "content": WELCOME_MSG}]
 
-if "food_chat" not in st.session_state:
+
+init_session_state()
+
+st.title("🍔 SpeedyBite — Hệ Thống Đặt Thức Ăn Nhanh & Tư Vấn AI")
+st.caption("Giao nóng giòn trong 30 phút • Miễn phí vận chuyển cho đơn từ 150.000đ")
+
+with st.sidebar:
+    st.header("🎁 Ưu Đãi Hôm Nay")
+    st.success(
+        "**SPEEDY10**: Giảm 10% toàn đơn\n\n"
+        "**COMBO20**: Giảm 20.000đ đơn từ 120k\n\n"
+        "**FREESHIP**: Miễn phí giao hàng"
+    )
+
+    st.divider()
+    st.header("🤖 Cấu Hình Chatbot AI")
+    api_key = st.text_input(
+        "Gemini API Key",
+        value=os.getenv("GEMINI_API_KEY", ""),
+        type="password",
+        placeholder="Dán khóa AIza... tại đây",
+    )
+    model_name = st.text_input("Model AI", value=DEFAULT_GEMINI_MODEL)
+
+    if st.button("🗑️ Làm mới giỏ hàng", use_container_width=True):
+        st.session_state.cart = {item.item_id: 0 for item in MENU_ITEMS}
+        st.rerun()
+
+col_left, col_right = st.columns([1.65, 1.0], gap="large")
+
+with col_left:
+    tab_menu, tab_bot, tab_orders = st.tabs(
+        ["🍽️ Thực Đơn Đặt Món", "💬 Chatbot Tư Vấn Chọn Món", "🧾 Lịch Sử Đơn Hàng"]
+    )
+
+    with tab_menu:
