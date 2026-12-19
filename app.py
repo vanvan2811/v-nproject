@@ -1,64 +1,76 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-from decimal import Decimal, ROUND_HALF_UP
-from typing import Any
-import csv
-import io
+import calendar
+import json
 import os
+from datetime import date
+from decimal import Decimal, ROUND_HALF_UP, InvalidOperation
+from typing import Any
+
+import pandas as pd
 import requests
 import streamlit as st
 
-# ==============================================================================
-# CẤU HÌNH TRANG & HẰNG SỐ HỆ THỐNG
-# ==============================================================================
+
+# ---------------------------------------------------------------------
+# App configuration
+# ---------------------------------------------------------------------
 st.set_page_config(
-    page_title="SmartBank | Hệ Thống Tư Vấn & Tính Lãi Tiền Gửi",
+    page_title="SmartBank | Ngân hàng số & Tư vấn AI",
     page_icon="🏦",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-MONEY_UNIT = Decimal("1")
-RATE_UNIT = Decimal("0.01")
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
-GEMINI_BASE_URL = "https://googleapis.com"
+D = Decimal
+ZERO = D("0")
+ONE = D("1")
+MONEY_QUANTUM = D("1")
+
+# Đây là bộ lãi suất MÔ PHỎNG để trình diễn. Hãy thay bằng dữ liệu
+# đã được xác minh từ ngân hàng trước khi dùng trong tư vấn thực tế.
+RATES: dict[int, Decimal] = {
+    1: D("3.5"),
+    3: D("3.8"),
+    6: D("4.8"),
+    9: D("5.0"),
+    12: D("5.6"),
+    18: D("5.8"),
+    24: D("6.0"),
+    36: D("6.1"),
+}
+
+NON_TERM_RATE = D("0.5")
+DEFAULT_MODEL = "gemini-2.5-flash"
 
 
-# ==============================================================================
-# TẦNG NGHIỆP VỤ TÀI CHÍNH (CORE BANKING ENGINE)
-# ==============================================================================
-@dataclass(frozen=True)
-class ScheduleRow:
-    month: int
-    opening_balance: Decimal
-    monthly_deposit: Decimal
-    interest_earned: Decimal
-    closing_balance: Decimal
-    real_value: Decimal
+# ---------------------------------------------------------------------
+# Core financial helpers
+# ---------------------------------------------------------------------
+def q_money(val: Decimal) -> Decimal:
+    return val.quantize(MONEY_QUANTUM, rounding=ROUND_HALF_UP)
 
 
-@dataclass(frozen=True)
-class SavingsResult:
-    principal: Decimal
-    total_deposited: Decimal
-    total_interest: Decimal
-    final_balance: Decimal
-    real_final_balance: Decimal
-    effective_annual_rate: Decimal
-    early_withdrawal_balance: Decimal
-    schedule: list[ScheduleRow]
+def fmt_vnd(val: Decimal) -> str:
+    return f"{q_money(val):,} VND".replace(",", ".")
 
 
-def round_vnd(amount: Decimal) -> Decimal:
-    return amount.quantize(MONEY_UNIT, rounding=ROUND_HALF_UP)
+def add_months(start_dt: date, months: int) -> date:
+    month = start_dt.month - 1 + months
+    year = start_dt.year + month // 12
+    month = month % 12 + 1
+    day = min(start_dt.day, calendar.monthrange(year, month)[1])
+    return date(year, month, day)
 
 
-def format_vnd(amount: Decimal) -> str:
-    return f"{round_vnd(amount):,} VND".replace(",", ".")
+def get_base_rate(months: int) -> Decimal:
+    if months in RATES:
+        return RATES[months]
+    eligible = [m for m in sorted(RATES.keys()) if m <= months]
+    return RATES[eligible[-1]] if eligible else RATES[1]
 
 
-def calculate_savings(
+def build_savings_schedule(
     principal: Decimal,
     months: int,
     payment_mode: str,
@@ -66,117 +78,74 @@ def calculate_savings(
     bonus_rate: Decimal,
     monthly_deposit: Decimal,
     inflation: Decimal,
-    non_term_rate: Decimal = Decimal("0.5"),
-) -> SavingsResult:
-    """Tính toán dòng tiền tiết kiệm chuẩn xác bằng Decimal (tránh sai số dấu phẩy động)."""
-    if months <= 0:
-        raise ValueError("Kỳ hạn gửi phải lớn hơn 0 tháng.")
-    if principal < 0 or monthly_deposit < 0:
-        raise ValueError("Số tiền gửi không được âm.")
-
-    total_annual_rate = (base_rate + bonus_rate) / Decimal("100")
-    monthly_rate = total_annual_rate / Decimal("12")
-    monthly_inflation = (inflation / Decimal("100")) / Decimal("12")
+    start_date: date,
+) -> tuple[pd.DataFrame, dict[str, Decimal]]:
+    annual_rate = (base_rate + bonus_rate) / D("100")
+    monthly_rate = annual_rate / D("12")
+    monthly_inflation = (inflation / D("100")) / D("12")
 
     balance = principal
-    total_deposited = principal
-    accumulated_interest = Decimal("0")
-    schedule: list[ScheduleRow] = []
+    total_principal = principal
+    total_interest = ZERO
+    rows: list[dict[str, Any]] = []
 
     for m in range(1, months + 1):
+        due_date = add_months(start_date, m)
+        deposit = monthly_deposit if m > 1 else ZERO
         opening = balance
-        deposit = monthly_deposit if m > 1 else Decimal("0")
         interest_base = opening + deposit
         interest = interest_base * monthly_rate
 
         if payment_mode == "Nhập gốc hàng tháng (Lãi kép)":
             closing = interest_base + interest
-        elif payment_mode == "Lĩnh lãi hàng tháng":
+            accumulated_asset = closing
+        else:
             closing = interest_base
-        else:  # Lĩnh lãi cuối kỳ (Lãi đơn)
-            closing = interest_base
+            accumulated_asset = closing + total_interest + interest
 
-        accumulated_interest += interest
-        total_deposited += deposit
+        total_principal += deposit
+        total_interest += interest
 
-        # Quy đổi sức mua thực tế sau lạm phát
-        inflation_factor = (Decimal("1") + monthly_inflation) ** m
-        effective_total = (
-            closing
-            if payment_mode == "Nhập gốc hàng tháng (Lãi kép)"
-            else closing + accumulated_interest
-        )
-        real_val = effective_total / inflation_factor if inflation_factor > 0 else effective_total
+        inflation_factor = (ONE + monthly_inflation) ** m
+        real_value = accumulated_asset / inflation_factor if inflation_factor > ZERO else accumulated_asset
 
-        schedule.append(
-            ScheduleRow(
-                month=m,
-                opening_balance=round_vnd(opening),
-                monthly_deposit=round_vnd(deposit),
-                interest_earned=round_vnd(interest),
-                closing_balance=round_vnd(effective_total),
-                real_value=round_vnd(real_val),
-            )
+        rows.append(
+            {
+                "Kỳ": m,
+                "Ngày chốt": due_date.strftime("%d/%m/%Y"),
+                "Số dư đầu kỳ": int(q_money(opening)),
+                "Gửi thêm": int(q_money(deposit)),
+                "Tiền lãi kỳ": int(q_money(interest)),
+                "Tổng tài sản cuối kỳ": int(q_money(accumulated_asset)),
+                "Giá trị thực (sau lạm phát)": int(q_money(real_value)),
+            }
         )
         balance = closing
 
     final_balance = (
         balance
         if payment_mode == "Nhập gốc hàng tháng (Lãi kép)"
-        else balance + accumulated_interest
+        else balance + total_interest
     )
-    real_final_balance = schedule[-1].real_value if schedule else final_balance
+    real_final = D(str(rows[-1]["Giá trị thực (sau lạm phát)"])) if rows else final_balance
 
-    # Ước tính rút trước hạn toàn bộ (hưởng lãi không kỳ hạn)
-    early_interest = total_deposited * (non_term_rate / Decimal("100")) * (Decimal(months) / Decimal("12"))
-    early_withdrawal_balance = total_deposited + early_interest
+    early_interest = total_principal * (NON_TERM_RATE / D("100")) * (D(months) / D("12"))
+    early_withdrawal = total_principal + early_interest
 
-    # Lãi suất thực hưởng (EAR)
-    if total_deposited > 0:
-        total_return_ratio = (final_balance - total_deposited) / total_deposited
-        ear = (total_return_ratio / (Decimal(months) / Decimal("12"))) * Decimal("100")
-    else:
-        ear = Decimal("0")
-
-    return SavingsResult(
-        principal=round_vnd(principal),
-        total_deposited=round_vnd(total_deposited),
-        total_interest=round_vnd(accumulated_interest),
-        final_balance=round_vnd(final_balance),
-        real_final_balance=round_vnd(real_final_balance),
-        effective_annual_rate=ear.quantize(RATE_UNIT, rounding=ROUND_HALF_UP),
-        early_withdrawal_balance=round_vnd(early_withdrawal_balance),
-        schedule=schedule,
-    )
+    summary = {
+        "total_principal": q_money(total_principal),
+        "total_interest": q_money(total_interest),
+        "final_balance": q_money(final_balance),
+        "real_final": q_money(real_final),
+        "early_withdrawal": q_money(early_withdrawal),
+    }
+    return pd.DataFrame(rows), summary
 
 
-def export_schedule_csv(schedule: list[ScheduleRow]) -> str:
-    buffer = io.StringIO()
-    writer = csv.writer(buffer)
-    writer.writerow([
-        "Thang",
-        "So du dau ky (VND)",
-        "Gui them (VND)",
-        "Tien lai ky nay (VND)",
-        "Tong tai san cuoi ky (VND)",
-        "Gia tri thuc sau lam phat (VND)",
-    ])
-    for row in schedule:
-        writer.writerow([
-            row.month,
-            row.opening_balance,
-            row.monthly_deposit,
-            row.interest_earned,
-            row.closing_balance,
-            row.real_value,
-        ])
-    return buffer.getvalue()
-
-
-# ==============================================================================
-# TẦNG TÍCH HỢP TRỢ LÝ AI (GEMINI API CLIENT)
-# ==============================================================================
-def build_consultation_context(
+# ---------------------------------------------------------------------
+# Gemini AI helper
+# ---------------------------------------------------------------------
+def build_ai_context(
     customer_name: str,
     principal: Decimal,
     months: int,
@@ -185,27 +154,35 @@ def build_consultation_context(
     bonus_rate: Decimal,
     monthly_deposit: Decimal,
     inflation: Decimal,
-    result: SavingsResult,
+    summary: dict[str, Decimal] | None = None,
 ) -> str:
     name = customer_name.strip() or "Quý khách"
-    return (
-        f"Bạn là Chuyên viên Tư vấn Tài chính Cá nhân cao cấp (10 năm kinh nghiệm) của SmartBank.\n"
-        f"Hãy tư vấn lịch sự, sắc bén, thực tế bằng tiếng Việt cho khách hàng: {name}.\n"
-        f"Dữ liệu hồ sơ tiết kiệm hiện tại của khách hàng:\n"
-        f"- Số tiền gửi ban đầu: {format_vnd(principal)}\n"
-        f"- Gửi tích lũy thêm mỗi tháng: {format_vnd(monthly_deposit)}\n"
-        f"- Kỳ hạn gửi: {months} tháng\n"
-        f"- Phương thức lĩnh lãi: {payment_mode}\n"
-        f"- Lãi suất niêm yết: {base_rate}%/năm | Ưu đãi cộng thêm: {bonus_rate}%/năm\n"
-        f"- Lạm phát dự kiến: {inflation}%/năm\n"
-        f"- Tổng vốn gốc đã nộp: {format_vnd(result.total_deposited)}\n"
-        f"- Tổng tiền lãi nhận được: {format_vnd(result.total_interest)}\n"
-        f"- Tổng số dư khi đáo hạn: {format_vnd(result.final_balance)}\n"
-        f"- Giá trị thực tế quy đổi (đã trừ lạm phát): {format_vnd(result.real_final_balance)}\n"
-        f"- Nếu rút trước hạn (lãi không kỳ hạn 0.5%/năm): {format_vnd(result.early_withdrawal_balance)}\n"
-        f"Quy tắc trả lời: Phân tích trực diện vào con số của khách hàng, cảnh báo rủi ro rút trước hạn, "
-        f"gợi ý cách chia nhỏ sổ tiết kiệm để tối ưu thanh khoản, không bịa đặt chính sách ngoài dữ liệu."
+    lines = [
+        "Bạn là Chuyên viên Tư vấn Tài chính Cá nhân cao cấp (10 năm kinh nghiệm) tại SmartBank.",
+        f"Hãy tư vấn lịch sự, sắc bén, dễ hiểu bằng tiếng Việt cho khách hàng: {name}.",
+        "Thông số khoản tiền gửi hiện tại:",
+        f"- Tiền gửi ban đầu: {fmt_vnd(principal)}",
+        f"- Gửi tích lũy thêm hàng tháng: {fmt_vnd(monthly_deposit)}",
+        f"- Kỳ hạn: {months} tháng",
+        f"- Phương thức trả lãi: {payment_mode}",
+        f"- Lãi suất niêm yết: {base_rate}%/năm | Ưu đãi cộng thêm: {bonus_rate}%/năm",
+        f"- Lạm phát dự kiến: {inflation}%/năm",
+    ]
+    if summary:
+        lines.extend(
+            [
+                f"- Tổng vốn gốc đã nộp: {fmt_vnd(summary['total_principal'])}",
+                f"- Tổng tiền lãi dự kiến: {fmt_vnd(summary['total_interest'])}",
+                f"- Tổng số dư khi đáo hạn: {fmt_vnd(summary['final_balance'])}",
+                f"- Giá trị thực quy đổi sau lạm phát: {fmt_vnd(summary['real_final'])}",
+                f"- Giá trị ước tính nếu tất toán trước hạn (lãi KKH {NON_TERM_RATE}%/năm): {fmt_vnd(summary['early_withdrawal'])}",
+            ]
+        )
+    lines.append(
+        "Nguyên tắc tư vấn: Bám sát số liệu thực tế của khách hàng, giải thích rõ tác động lạm phát, "
+        "rủi ro rút trước hạn và gợi ý chia nhỏ sổ tiết kiệm để tối ưu thanh khoản."
     )
+    return "\n".join(lines)
 
 
 def ask_gemini(
@@ -217,15 +194,14 @@ def ask_gemini(
 ) -> str:
     clean_key = api_key.strip()
     if not clean_key:
-        raise ValueError("Vui lòng nhập Gemini API Key ở thanh bên trái (Sidebar) để kích hoạt trợ lý AI.")
+        raise ValueError("Vui lòng nhập Gemini API Key ở thanh bên trái (Sidebar) để trò chuyện với AI.")
 
-    url = f"{GEMINI_BASE_URL}/{model}:generateContent?key={clean_key}"
+    endpoint = f"https://googleapis.com{model}:generateContent?key={clean_key}"
 
     contents: list[dict[str, Any]] = []
-    for msg in history[-8:]:  # Giới hạn 8 tin nhắn gần nhất để tối ưu tốc độ và token
-        role = "user" if msg["role"] == "user" else "model"
-        contents.append({"role": role, "parts": [{"text": msg["content"]}]})
-
+    for item in history[-10:]:
+        role = "user" if item["role"] == "user" else "model"
+        contents.append({"role": role, "parts": [{"text": item["content"]}]})
     contents.append({"role": "user", "parts": [{"text": user_message}]})
 
     payload = {
@@ -237,40 +213,73 @@ def ask_gemini(
         },
     }
 
-    response = requests.post(url, json=payload, timeout=30)
-    if response.status_code != 200:
+    resp = requests.post(endpoint, json=payload, timeout=30)
+    if resp.status_code != 200:
         try:
-            err_msg = response.json().get("error", {}).get("message", response.text)
-        except Exception:
-            err_msg = response.text
-        raise RuntimeError(f"Lỗi Gemini API ({response.status_code}): {err_msg}")
+            err_detail = resp.json().get("error", {}).get("message", resp.text)
+        except json.JSONDecodeError:
+            err_detail = resp.text
+        raise RuntimeError(f"Lỗi Gemini API ({resp.status_code}): {err_detail}")
 
-    data = response.json()
+    data = resp.json()
     candidates = data.get("candidates", [])
     if not candidates:
-        raise RuntimeError("AI không trả về nội dung phản hồi. Vui lòng thử lại.")
+        raise RuntimeError("Gemini không trả về phản hồi. Vui lòng thử lại.")
 
     parts = candidates[0].get("content", {}).get("parts", [])
-    return "".join(part.get("text", "") for part in parts).strip()
+    return "".join(p.get("text", "") for p in parts).strip()
 
 
-# ==============================================================================
-# KHỞI TẠO SESSION STATE
-# ==============================================================================
+# ---------------------------------------------------------------------
+# Session state initialization
+# ---------------------------------------------------------------------
 if "chat_messages" not in st.session_state:
     st.session_state.chat_messages = [
         {
             "role": "assistant",
             "content": (
                 "Xin chào! Tôi là **Chuyên viên Tư vấn Tài chính SmartBank AI**. "
-                "Tôi đã nắm được bảng tính tiền gửi của bạn. Bạn cần tôi phân tích điểm hòa vốn lạm phát, "
-                "chiến lược chia nhỏ sổ tiết kiệm hay so sánh phương án lĩnh lãi?"
+                "Tôi đã đồng bộ bảng tính tiền gửi của bạn. Bạn muốn tôi phân tích hiệu quả thực sau lạm phát, "
+                "chiến lược chia nhỏ sổ tiết kiệm hay so sánh phương thức lĩnh lãi?"
             ),
         }
     ]
 
 
-# ==============================================================================
-# GIAO DIỆN NGƯỜI DÙNG (UI / UX)
-# ==============================================================================
-st.title("🏦 SmartBank — Hệ Thống Hoạch Định & Tư Vấn Tiền Gửi")
+# ---------------------------------------------------------------------
+# Sidebar inputs
+# ---------------------------------------------------------------------
+with st.sidebar:
+    st.header("⚙️ Thiết lập khoản gửi")
+    customer_name = st.text_input("Tên khách hàng", value="Quý khách")
+
+    principal_str = st.text_input("Số tiền gửi ban đầu (VND)", value="200000000")
+    monthly_str = st.text_input("Gửi thêm mỗi tháng (VND)", value="5000000")
+
+    try:
+        principal_decimal = max(ZERO, D(principal_str.replace(".", "").replace(",", "").strip() or "0"))
+    except InvalidOperation:
+        st.error("Số tiền gửi ban đầu không hợp lệ, đã đặt về 0.")
+        principal_decimal = ZERO
+
+    try:
+        monthly_decimal = max(ZERO, D(monthly_str.replace(".", "").replace(",", "").strip() or "0"))
+    except InvalidOperation:
+        st.error("Số tiền gửi thêm hàng tháng không hợp lệ, đã đặt về 0.")
+        monthly_decimal = ZERO
+
+    months = st.selectbox("Kỳ hạn gửi (tháng)", options=[1, 3, 6, 9, 12, 18, 24, 36], index=4)
+    start_date = st.date_input("Ngày mở sổ", value=date.today())
+
+    payment_mode = st.selectbox(
+        "Phương thức trả lãi",
+        options=[
+            "Nhập gốc hàng tháng (Lãi kép)",
+            "Lĩnh lãi cuối kỳ (Lãi đơn)",
+            "Lĩnh lãi hàng tháng",
+        ],
+    )
+
+    suggested_rate = float(get_base_rate(int(months)))
+    base_rate_val = st.number_input("Lãi suất niêm yết (%/năm)", min_value=0.0, max_value=25.0, value=suggested_rate, step=0.1)
+    bonus_rate_val = st.number_input("Lãi suất ưu đãi cộng thêm (%/năm)", min_value=0.0, max_value=5.0, value=0.3, step=0.1)
