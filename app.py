@@ -65,7 +65,7 @@ MENU_ITEMS: tuple[MenuItem, ...] = (
         category="Món chính",
         price=D("65000"),
         calories=580,
-        description="Thịt bò Úc nướng lửa hồng 150g, phô mai Cheddar tan chảy, rau xà lách giòn và sốt bí truyền.",
+        description="Thịt bò Úc nướng lửa hồng 150g, phô mai Cheddar tan chảy và sốt bí truyền.",
         badge="Bán chạy nhất",
         image_emoji="🍔",
     ),
@@ -85,7 +85,7 @@ MENU_ITEMS: tuple[MenuItem, ...] = (
         category="Món chính",
         price=D("129000"),
         calories=890,
-        description="Tôm sú, mực khoanh tươi kết hợp sốt húng quế Pesto và phô mai Mozzarella kéo sợi.",
+        description="Tôm sú, mực khoanh tươi kết hợp sốt húng quế Pesto và phô mai Mozzarella.",
         badge="Mới",
         image_emoji="🍕",
     ),
@@ -95,7 +95,7 @@ MENU_ITEMS: tuple[MenuItem, ...] = (
         category="Món chính",
         price=D("55000"),
         calories=430,
-        description="Ức gà nướng áp chảo cuộn bánh Tortilla mềm cùng rau củ tươi và sốt tiêu đen đậm vị.",
+        description="Ức gà nướng áp chảo cuộn bánh Tortilla mềm cùng rau củ tươi và sốt tiêu đen.",
         badge="Ít dầu mỡ",
         image_emoji="🌯",
     ),
@@ -115,7 +115,7 @@ MENU_ITEMS: tuple[MenuItem, ...] = (
         category="Đồ uống",
         price=D("32000"),
         calories=140,
-        description="Trà đen ủ lạnh thanh mát kết hợp miếng đào giòn ngọt, cam vàng và hương sả tự nhiên.",
+        description="Trà đen ủ lạnh thanh mát kết hợp đào giòn ngọt, cam vàng và hương sả tự nhiên.",
         badge="Giải ngấy",
         image_emoji="🍹",
     ),
@@ -135,7 +135,7 @@ MENU_ITEMS: tuple[MenuItem, ...] = (
         category="Đồ uống",
         price=D("45000"),
         calories=410,
-        description="Socola đen nguyên chất xay mịn cùng sữa tươi thanh trùng và lớp kem whipping béo mịn.",
+        description="Socola đen nguyên chất xay mịn cùng sữa tươi thanh trùng và kem whipping.",
         badge="Yêu thích",
         image_emoji="🧋",
     ),
@@ -211,7 +211,7 @@ def calculate_order(
 # ==============================================================================
 def build_bot_system_prompt(cart: dict[str, int], summary: OrderSummary) -> str:
     menu_lines = [
-        f"- [{m.item_id}] {m.name} ({m.category}): {format_vnd(m.price)} | {m.calories} kcal — {m.description}"
+        f"- [{m.item_id}] {m.name} ({m.category}): {format_vnd(m.price)} | {m.calories} kcal - {m.description}"
         for m in MENU_ITEMS
     ]
     cart_lines = []
@@ -224,7 +224,7 @@ def build_bot_system_prompt(cart: dict[str, int], summary: OrderSummary) -> str:
 
     return (
         "Bạn là Trợ lý Tư vấn Đặt món của chuỗi thức ăn nhanh SpeedyBite.\n"
-        "Phong cách giao tiếp: Thân thiện, nhiệt tình, ngắn gọn, gợi ý khéo léo combo tiết kiệm và đồ uống giải ngấy.\n"
+        "Phong cách giao tiếp: Thân thiện, nhiệt tình, ngắn gọn, gợi ý combo tiết kiệm và đồ uống giải ngấy.\n"
         "Danh sách thực đơn hiện có của cửa hàng (chỉ tư vấn đúng các món trong danh sách này):\n"
         + "\n".join(menu_lines)
         + "\n\nThông tin khuyến mãi đang áp dụng:\n"
@@ -232,7 +232,7 @@ def build_bot_system_prompt(cart: dict[str, int], summary: OrderSummary) -> str:
         "- Nhập mã COMBO20: Giảm 20.000đ cho đơn từ 120.000đ.\n"
         "- Miễn phí giao hàng cho đơn từ 150.000đ hoặc dùng mã FREESHIP.\n"
         f"\nGiỏ hàng hiện tại của khách:\n{cart_text}\n"
-        f"Tổng tạm tính: {format_vnd(summary.subtotal)} | Tổng thanh toán dự kiến: {format_vnd(summary.grand_total)} | Tổng năng lượng: {summary.total_calories} kcal.\n"
+        f"Tổng tạm tính: {format_vnd(summary.subtotal)} | Tổng thanh toán dự kiến: {format_vnd(summary.grand_total)} | Tổng calo: {summary.total_calories} kcal.\n"
         "Quy tắc: Luôn báo rõ giá tiền và lượng calo nếu khách hỏi tư vấn ăn uống, gợi ý thêm món nếu khách sắp đạt mốc Freeship 150.000đ."
     )
 
@@ -254,7 +254,7 @@ def ask_food_assistant(
     for msg in history[-8:]:
         role = "user" if msg["role"] == "user" else "model"
         contents.append({"role": role, "parts": [{"text": msg["content"]}]})
-    contents.append({"role": "user", "parts": [{"text": user_message}]})
+    contents.append({"role": role, "parts": [{"text": user_message}]})
 
     payload = {
         "systemInstruction": {"parts": [{"text": system_prompt}]},
@@ -285,6 +285,11 @@ def ask_food_assistant(
 # ==============================================================================
 # KHỞI TẠO SESSION STATE
 # ==============================================================================
+WELCOME_MSG = (
+    "Chào bạn đến với **SpeedyBite**! 🍔🥤 Bạn đang muốn ăn no bụng, tìm combo tiết kiệm "
+    "hay cần tôi gợi ý đồ uống giải ngấy đi kèm? Hãy nhắn cho tôi biết nhé!"
+)
+
 if "cart" not in st.session_state:
     st.session_state.cart = {item.item_id: 0 for item in MENU_ITEMS}
 
@@ -292,6 +297,3 @@ if "order_history" not in st.session_state:
     st.session_state.order_history = []
 
 if "food_chat" not in st.session_state:
-    st.session_state.food_chat = [
-        {
-            "role": "assistant",
