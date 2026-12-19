@@ -1,285 +1,294 @@
 from __future__ import annotations
 
-import calendar
+from dataclasses import dataclass
+from decimal import Decimal, ROUND_HALF_UP
+from typing import Any
 import json
 import os
-from datetime import date
-from decimal import Decimal, ROUND_HALF_UP, InvalidOperation
-from typing import Any
-
-import pandas as pd
+import uuid
 import requests
 import streamlit as st
 
-
-# ---------------------------------------------------------------------
-# App configuration
-# ---------------------------------------------------------------------
+# ==============================================================================
+# CẤU HÌNH HỆ THỐNG & TRANG WEB
+# ==============================================================================
 st.set_page_config(
-    page_title="SmartBank | Ngân hàng số & Tư vấn AI",
-    page_icon="🏦",
+    page_title="SpeedyBite | Đặt Thức Ăn Nhanh Trực Tuyến",
+    page_icon="🍔",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
 D = Decimal
 ZERO = D("0")
-ONE = D("1")
-MONEY_QUANTUM = D("1")
+MONEY_UNIT = D("1")
+VAT_RATE = D("0.08")  # Thuế VAT F&B 8%
+FREE_SHIP_THRESHOLD = D("150000")
+SHIPPING_FEE = D("20000")
+DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
 
-# Đây là bộ lãi suất MÔ PHỎNG để trình diễn. Hãy thay bằng dữ liệu
-# đã được xác minh từ ngân hàng trước khi dùng trong tư vấn thực tế.
-RATES: dict[int, Decimal] = {
-    1: D("3.5"),
-    3: D("3.8"),
-    6: D("4.8"),
-    9: D("5.0"),
-    12: D("5.6"),
-    18: D("5.8"),
-    24: D("6.0"),
-    36: D("6.1"),
+
+# ==============================================================================
+# TẦNG MÔ HÌNH DỮ LIỆU (DOMAIN MODELS)
+# ==============================================================================
+@dataclass(frozen=True)
+class MenuItem:
+    item_id: str
+    name: str
+    category: str  # "Món chính" | "Món ăn kèm" | "Đồ uống"
+    price: Decimal
+    calories: int
+    description: str
+    badge: str = ""
+    image_emoji: str = "🍔"
+
+
+@dataclass
+class OrderSummary:
+    subtotal: Decimal
+    discount: Decimal
+    vat_amount: Decimal
+    shipping_fee: Decimal
+    grand_total: Decimal
+    total_items: int
+    total_calories: int
+
+
+# ==============================================================================
+# DANH MỤC THỰC ĐƠN CHUẨN (8 MÓN ĂN & ĐỒ UỐNG)
+# ==============================================================================
+MENU_ITEMS: tuple[MenuItem, ...] = (
+    MenuItem(
+        item_id="FF01",
+        name="Burger Bò Phô Mai Đặc Biệt",
+        category="Món chính",
+        price=D("65000"),
+        calories=580,
+        description="Thịt bò Úc nướng lửa hồng 150g, phô mai Cheddar tan chảy, rau xà lách giòn và sốt bí truyền.",
+        badge="Bán chạy nhất",
+        image_emoji="🍔",
+    ),
+    MenuItem(
+        item_id="FF02",
+        name="Gà Rán Giòn Cay (2 Miếng)",
+        category="Món chính",
+        price=D("72000"),
+        calories=640,
+        description="Gà tươi tẩm bột gia vị cay nồng chiên giòn rụm bên ngoài, mọng nước bên trong.",
+        badge="Cay nồng",
+        image_emoji="🍗",
+    ),
+    MenuItem(
+        item_id="FF03",
+        name="Pizza Hải Sản Pesto (Cỡ Vừa)",
+        category="Món chính",
+        price=D("129000"),
+        calories=890,
+        description="Tôm sú, mực khoanh tươi kết hợp sốt húng quế Pesto và phô mai Mozzarella kéo sợi.",
+        badge="Mới",
+        image_emoji="🍕",
+    ),
+    MenuItem(
+        item_id="FF04",
+        name="Gà Cuộn Tortilla Sốt Tiêu Đen",
+        category="Món chính",
+        price=D("55000"),
+        calories=430,
+        description="Ức gà nướng áp chảo cuộn bánh Tortilla mềm cùng rau củ tươi và sốt tiêu đen đậm vị.",
+        badge="Ít dầu mỡ",
+        image_emoji="🌯",
+    ),
+    MenuItem(
+        item_id="FF05",
+        name="Khoai Tây Chiên Lắc Phô Mai (Lớn)",
+        category="Món ăn kèm",
+        price=D("35000"),
+        calories=380,
+        description="Khoai tây cắt múi chiên vàng giòn, phủ lớp bột phô mai béo ngậy thơm lừng.",
+        badge="Gợi ý kèm",
+        image_emoji="🍟",
+    ),
+    MenuItem(
+        item_id="FF06",
+        name="Trà Đào Cam Sả Giải Nhiệt",
+        category="Đồ uống",
+        price=D("32000"),
+        calories=140,
+        description="Trà đen ủ lạnh thanh mát kết hợp miếng đào giòn ngọt, cam vàng và hương sả tự nhiên.",
+        badge="Giải ngấy",
+        image_emoji="🍹",
+    ),
+    MenuItem(
+        item_id="FF07",
+        name="Coca-Cola Tươi Mát Lạnh (Ly Lớn)",
+        category="Đồ uống",
+        price=D("22000"),
+        calories=160,
+        description="Nước ngọt có gas mát lạnh sảng khoái giúp cân bằng vị béo của đồ chiên rán.",
+        badge="",
+        image_emoji="🥤",
+    ),
+    MenuItem(
+        item_id="FF08",
+        name="Sữa Lắc Socola Bỉ Kem Tươi",
+        category="Đồ uống",
+        price=D("45000"),
+        calories=410,
+        description="Socola đen nguyên chất xay mịn cùng sữa tươi thanh trùng và lớp kem whipping béo mịn.",
+        badge="Yêu thích",
+        image_emoji="🧋",
+    ),
+)
+
+MENU_BY_ID: dict[str, MenuItem] = {item.item_id: item for item in MENU_ITEMS}
+
+PROMO_CODES: dict[str, tuple[str, Decimal]] = {
+    "SPEEDY10": ("Giảm 10% tổng giá trị đơn hàng", D("0.10")),
+    "FREESHIP": ("Miễn phí giao hàng tiêu chuẩn", ZERO),
+    "COMBO20": ("Giảm 20.000đ cho đơn từ 120.000đ", D("20000")),
 }
 
-NON_TERM_RATE = D("0.5")
-DEFAULT_MODEL = "gemini-2.5-flash"
+
+# ==============================================================================
+# TẦNG NGHIỆP VỤ GIỎ HÀNG & TÍNH TIỀN (ORDER ENGINE)
+# ==============================================================================
+def round_vnd(amount: Decimal) -> Decimal:
+    return amount.quantize(MONEY_UNIT, rounding=ROUND_HALF_UP)
 
 
-# ---------------------------------------------------------------------
-# Core financial helpers
-# ---------------------------------------------------------------------
-def q_money(val: Decimal) -> Decimal:
-    return val.quantize(MONEY_QUANTUM, rounding=ROUND_HALF_UP)
+def format_vnd(amount: Decimal) -> str:
+    return f"{round_vnd(amount):,}đ".replace(",", ".")
 
 
-def fmt_vnd(val: Decimal) -> str:
-    return f"{q_money(val):,} VND".replace(",", ".")
+def calculate_order(
+    cart: dict[str, int],
+    promo_code: str,
+    delivery_type: str,
+) -> OrderSummary:
+    subtotal = ZERO
+    total_items = 0
+    total_calories = 0
 
+    for item_id, qty in cart.items():
+        if qty > 0 and item_id in MENU_BY_ID:
+            item = MENU_BY_ID[item_id]
+            subtotal += item.price * D(qty)
+            total_items += qty
+            total_calories += item.calories * qty
 
-def add_months(start_dt: date, months: int) -> date:
-    month = start_dt.month - 1 + months
-    year = start_dt.year + month // 12
-    month = month % 12 + 1
-    day = min(start_dt.day, calendar.monthrange(year, month)[1])
-    return date(year, month, day)
+    if subtotal == ZERO:
+        return OrderSummary(ZERO, ZERO, ZERO, ZERO, ZERO, 0, 0)
 
+    # Xử lý mã giảm giá
+    code = promo_code.strip().upper()
+    discount = ZERO
+    free_ship_promo = False
 
-def get_base_rate(months: int) -> Decimal:
-    if months in RATES:
-        return RATES[months]
-    eligible = [m for m in sorted(RATES.keys()) if m <= months]
-    return RATES[eligible[-1]] if eligible else RATES[1]
+    if code == "SPEEDY10":
+        discount = round_vnd(subtotal * D("0.10"))
+    elif code == "COMBO20" and subtotal >= D("120000"):
+        discount = D("20000")
+    elif code == "FREESHIP":
+        free_ship_promo = True
 
+    taxable_amount = max(ZERO, subtotal - discount)
+    vat_amount = round_vnd(taxable_amount * VAT_RATE)
 
-def build_savings_schedule(
-    principal: Decimal,
-    months: int,
-    payment_mode: str,
-    base_rate: Decimal,
-    bonus_rate: Decimal,
-    monthly_deposit: Decimal,
-    inflation: Decimal,
-    start_date: date,
-) -> tuple[pd.DataFrame, dict[str, Decimal]]:
-    annual_rate = (base_rate + bonus_rate) / D("100")
-    monthly_rate = annual_rate / D("12")
-    monthly_inflation = (inflation / D("100")) / D("12")
+    if delivery_type == "Nhận tại cửa hàng" or free_ship_promo or subtotal >= FREE_SHIP_THRESHOLD:
+        shipping = ZERO
+    else:
+        shipping = SHIPPING_FEE
 
-    balance = principal
-    total_principal = principal
-    total_interest = ZERO
-    rows: list[dict[str, Any]] = []
+    grand_total = taxable_amount + vat_amount + shipping
 
-    for m in range(1, months + 1):
-        due_date = add_months(start_date, m)
-        deposit = monthly_deposit if m > 1 else ZERO
-        opening = balance
-        interest_base = opening + deposit
-        interest = interest_base * monthly_rate
-
-        if payment_mode == "Nhập gốc hàng tháng (Lãi kép)":
-            closing = interest_base + interest
-            accumulated_asset = closing
-        else:
-            closing = interest_base
-            accumulated_asset = closing + total_interest + interest
-
-        total_principal += deposit
-        total_interest += interest
-
-        inflation_factor = (ONE + monthly_inflation) ** m
-        real_value = accumulated_asset / inflation_factor if inflation_factor > ZERO else accumulated_asset
-
-        rows.append(
-            {
-                "Kỳ": m,
-                "Ngày chốt": due_date.strftime("%d/%m/%Y"),
-                "Số dư đầu kỳ": int(q_money(opening)),
-                "Gửi thêm": int(q_money(deposit)),
-                "Tiền lãi kỳ": int(q_money(interest)),
-                "Tổng tài sản cuối kỳ": int(q_money(accumulated_asset)),
-                "Giá trị thực (sau lạm phát)": int(q_money(real_value)),
-            }
-        )
-        balance = closing
-
-    final_balance = (
-        balance
-        if payment_mode == "Nhập gốc hàng tháng (Lãi kép)"
-        else balance + total_interest
+    return OrderSummary(
+        subtotal=round_vnd(subtotal),
+        discount=round_vnd(discount),
+        vat_amount=vat_amount,
+        shipping_fee=shipping,
+        grand_total=round_vnd(grand_total),
+        total_items=total_items,
+        total_calories=total_calories,
     )
-    real_final = D(str(rows[-1]["Giá trị thực (sau lạm phát)"])) if rows else final_balance
-
-    early_interest = total_principal * (NON_TERM_RATE / D("100")) * (D(months) / D("12"))
-    early_withdrawal = total_principal + early_interest
-
-    summary = {
-        "total_principal": q_money(total_principal),
-        "total_interest": q_money(total_interest),
-        "final_balance": q_money(final_balance),
-        "real_final": q_money(real_final),
-        "early_withdrawal": q_money(early_withdrawal),
-    }
-    return pd.DataFrame(rows), summary
 
 
-# ---------------------------------------------------------------------
-# Gemini AI helper
-# ---------------------------------------------------------------------
-def build_ai_context(
-    customer_name: str,
-    principal: Decimal,
-    months: int,
-    payment_mode: str,
-    base_rate: Decimal,
-    bonus_rate: Decimal,
-    monthly_deposit: Decimal,
-    inflation: Decimal,
-    summary: dict[str, Decimal] | None = None,
-) -> str:
-    name = customer_name.strip() or "Quý khách"
-    lines = [
-        "Bạn là Chuyên viên Tư vấn Tài chính Cá nhân cao cấp (10 năm kinh nghiệm) tại SmartBank.",
-        f"Hãy tư vấn lịch sự, sắc bén, dễ hiểu bằng tiếng Việt cho khách hàng: {name}.",
-        "Thông số khoản tiền gửi hiện tại:",
-        f"- Tiền gửi ban đầu: {fmt_vnd(principal)}",
-        f"- Gửi tích lũy thêm hàng tháng: {fmt_vnd(monthly_deposit)}",
-        f"- Kỳ hạn: {months} tháng",
-        f"- Phương thức trả lãi: {payment_mode}",
-        f"- Lãi suất niêm yết: {base_rate}%/năm | Ưu đãi cộng thêm: {bonus_rate}%/năm",
-        f"- Lạm phát dự kiến: {inflation}%/năm",
+# ==============================================================================
+# TẦNG TRỢ LÝ TƯ VẤN AI (GEMINI INTEGRATION)
+# ==============================================================================
+def build_bot_system_prompt(cart: dict[str, int], summary: OrderSummary) -> str:
+    menu_lines = [
+        f"- [{m.item_id}] {m.name} ({m.category}): {format_vnd(m.price)} | {m.calories} kcal — {m.description}"
+        for m in MENU_ITEMS
     ]
-    if summary:
-        lines.extend(
-            [
-                f"- Tổng vốn gốc đã nộp: {fmt_vnd(summary['total_principal'])}",
-                f"- Tổng tiền lãi dự kiến: {fmt_vnd(summary['total_interest'])}",
-                f"- Tổng số dư khi đáo hạn: {fmt_vnd(summary['final_balance'])}",
-                f"- Giá trị thực quy đổi sau lạm phát: {fmt_vnd(summary['real_final'])}",
-                f"- Giá trị ước tính nếu tất toán trước hạn (lãi KKH {NON_TERM_RATE}%/năm): {fmt_vnd(summary['early_withdrawal'])}",
-            ]
-        )
-    lines.append(
-        "Nguyên tắc tư vấn: Bám sát số liệu thực tế của khách hàng, giải thích rõ tác động lạm phát, "
-        "rủi ro rút trước hạn và gợi ý chia nhỏ sổ tiết kiệm để tối ưu thanh khoản."
+    cart_lines = []
+    for item_id, qty in cart.items():
+        if qty > 0 and item_id in MENU_BY_ID:
+            m = MENU_BY_ID[item_id]
+            cart_lines.append(f"- {m.name} x{qty} = {format_vnd(m.price * D(qty))}")
+
+    cart_text = "\n".join(cart_lines) if cart_lines else "Khách hàng chưa chọn món nào."
+
+    return (
+        "Bạn là Trợ lý Tư vấn Đặt món của chuỗi thức ăn nhanh SpeedyBite.\n"
+        "Phong cách giao tiếp: Thân thiện, nhiệt tình, ngắn gọn, gợi ý khéo léo combo tiết kiệm và đồ uống giải ngấy.\n"
+        "Danh sách thực đơn hiện có của cửa hàng (chỉ tư vấn đúng các món trong danh sách này):\n"
+        + "\n".join(menu_lines)
+        + "\n\nThông tin khuyến mãi đang áp dụng:\n"
+        "- Nhập mã SPEEDY10: Giảm 10% đơn hàng.\n"
+        "- Nhập mã COMBO20: Giảm 20.000đ cho đơn từ 120.000đ.\n"
+        "- Miễn phí giao hàng cho đơn từ 150.000đ hoặc dùng mã FREESHIP.\n"
+        f"\nGiỏ hàng hiện tại của khách:\n{cart_text}\n"
+        f"Tổng tạm tính: {format_vnd(summary.subtotal)} | Tổng thanh toán dự kiến: {format_vnd(summary.grand_total)} | Tổng năng lượng: {summary.total_calories} kcal.\n"
+        "Quy tắc: Luôn báo rõ giá tiền và lượng calo nếu khách hỏi tư vấn ăn uống, gợi ý thêm món nếu khách sắp đạt mốc Freeship 150.000đ."
     )
-    return "\n".join(lines)
 
 
-def ask_gemini(
+def ask_food_assistant(
     api_key: str,
     model: str,
-    system_context: str,
+    system_prompt: str,
     history: list[dict[str, str]],
     user_message: str,
 ) -> str:
     clean_key = api_key.strip()
     if not clean_key:
-        raise ValueError("Vui lòng nhập Gemini API Key ở thanh bên trái (Sidebar) để trò chuyện với AI.")
+        raise ValueError("Vui lòng nhập Gemini API Key ở thanh bên trái để kích hoạt Chatbot tư vấn.")
 
-    endpoint = f"https://googleapis.com{model}:generateContent?key={clean_key}"
+    url = f"https://googleapis.com{model}:generateContent?key={clean_key}"
 
     contents: list[dict[str, Any]] = []
-    for item in history[-10:]:
-        role = "user" if item["role"] == "user" else "model"
-        contents.append({"role": role, "parts": [{"text": item["content"]}]})
+    for msg in history[-8:]:
+        role = "user" if msg["role"] == "user" else "model"
+        contents.append({"role": role, "parts": [{"text": msg["content"]}]})
     contents.append({"role": "user", "parts": [{"text": user_message}]})
 
     payload = {
-        "systemInstruction": {"parts": [{"text": system_context}]},
+        "systemInstruction": {"parts": [{"text": system_prompt}]},
         "contents": contents,
         "generationConfig": {
-            "temperature": 0.4,
-            "maxOutputTokens": 1024,
+            "temperature": 0.5,
+            "maxOutputTokens": 800,
         },
     }
 
-    resp = requests.post(endpoint, json=payload, timeout=30)
+    resp = requests.post(url, json=payload, timeout=25)
     if resp.status_code != 200:
         try:
-            err_detail = resp.json().get("error", {}).get("message", resp.text)
+            err = resp.json().get("error", {}).get("message", resp.text)
         except json.JSONDecodeError:
-            err_detail = resp.text
-        raise RuntimeError(f"Lỗi Gemini API ({resp.status_code}): {err_detail}")
+            err = resp.text
+        raise RuntimeError(f"Lỗi kết nối AI ({resp.status_code}): {err}")
 
     data = resp.json()
     candidates = data.get("candidates", [])
     if not candidates:
-        raise RuntimeError("Gemini không trả về phản hồi. Vui lòng thử lại.")
+        raise RuntimeError("Trợ lý AI không phản hồi. Vui lòng thử lại.")
 
     parts = candidates[0].get("content", {}).get("parts", [])
     return "".join(p.get("text", "") for p in parts).strip()
 
 
-# ---------------------------------------------------------------------
-# Session state initialization
-# ---------------------------------------------------------------------
-if "chat_messages" not in st.session_state:
-    st.session_state.chat_messages = [
-        {
-            "role": "assistant",
-            "content": (
-                "Xin chào! Tôi là **Chuyên viên Tư vấn Tài chính SmartBank AI**. "
-                "Tôi đã đồng bộ bảng tính tiền gửi của bạn. Bạn muốn tôi phân tích hiệu quả thực sau lạm phát, "
-                "chiến lược chia nhỏ sổ tiết kiệm hay so sánh phương thức lĩnh lãi?"
-            ),
-        }
-    ]
-
-
-# ---------------------------------------------------------------------
-# Sidebar inputs
-# ---------------------------------------------------------------------
-with st.sidebar:
-    st.header("⚙️ Thiết lập khoản gửi")
-    customer_name = st.text_input("Tên khách hàng", value="Quý khách")
-
-    principal_str = st.text_input("Số tiền gửi ban đầu (VND)", value="200000000")
-    monthly_str = st.text_input("Gửi thêm mỗi tháng (VND)", value="5000000")
-
-    try:
-        principal_decimal = max(ZERO, D(principal_str.replace(".", "").replace(",", "").strip() or "0"))
-    except InvalidOperation:
-        st.error("Số tiền gửi ban đầu không hợp lệ, đã đặt về 0.")
-        principal_decimal = ZERO
-
-    try:
-        monthly_decimal = max(ZERO, D(monthly_str.replace(".", "").replace(",", "").strip() or "0"))
-    except InvalidOperation:
-        st.error("Số tiền gửi thêm hàng tháng không hợp lệ, đã đặt về 0.")
-        monthly_decimal = ZERO
-
-    months = st.selectbox("Kỳ hạn gửi (tháng)", options=[1, 3, 6, 9, 12, 18, 24, 36], index=4)
-    start_date = st.date_input("Ngày mở sổ", value=date.today())
-
-    payment_mode = st.selectbox(
-        "Phương thức trả lãi",
-        options=[
-            "Nhập gốc hàng tháng (Lãi kép)",
-            "Lĩnh lãi cuối kỳ (Lãi đơn)",
-            "Lĩnh lãi hàng tháng",
-        ],
-    )
-
-    suggested_rate = float(get_base_rate(int(months)))
-    base_rate_val = st.number_input("Lãi suất niêm yết (%/năm)", min_value=0.0, max_value=25.0, value=suggested_rate, step=0.1)
-    bonus_rate_val = st.number_input("Lãi suất ưu đãi cộng thêm (%/năm)", min_value=0.0, max_value=5.0, value=0.3, step=0.1)
+# ==============================================================================
+# KHỞI TẠO SESSION STATE
+# ==============================================================================
+if "cart" not in st.session_state:
